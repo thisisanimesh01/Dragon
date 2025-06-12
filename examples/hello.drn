@@ -1,5 +1,6 @@
-say "Hello, world!"
-let name = "Animesh "
+let name = "Dragon"
+let year = 2025
 say name
+say year
 
-say "this is a new programming language..!
+say " Animesh "

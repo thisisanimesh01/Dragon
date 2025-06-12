@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-enum class TokenType {
+enum class TokenType {   // enumeration to represent different types of tokens
     KEYWORD,
     IDENTIFIER,
     STRING,
@@ -19,11 +19,12 @@ enum class TokenType {
     END_OF_FILE
 };
 
-struct Token {
+struct Token {        // structure to represent a token with its type and value
     TokenType type;
     std::string value;
 };
 
-std::vector<Token> tokenize(const std::string& code);
+std::vector<Token> tokenize(const std::string& code);         // Function to tokenize the input code string
 
-#endif
+#endif          
+
