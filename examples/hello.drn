@@ -1,6 +1,16 @@
-let name = "Dragon"
-let year = 2025
-say name
-say year
+let hero = "Dragon"
+let age = "1000"
+let power = "fire and wisdom"
+let world = "mystical lands"
 
-say " Animesh "
+say "In the heart of " 
+say world
+say "lives the ancient "
+say hero
+say ", born " 
+say age 
+say " years ago, breathing " 
+say power
+say "."
+
+say "Legends whisper his name..."

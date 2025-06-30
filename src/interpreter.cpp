@@ -1,24 +1,27 @@
 #include "interpreter.h"
 #include <iostream>
-#include <unordered_map>
+#include <unordered_map>         //include for unordered_map to store variables and their values
 
-void interpret(const std::vector<ASTNode>& ast) {
+void interpret(const std::vector<ASTNode>& ast) {         
     std::cout << "Welcome to Dragon 🐉\n" << std::endl; // Welcome message for the user , shown on the output screen 
 
-    std::unordered_map<std::string, std::string> variables;
+    std::unordered_map<std::string, std::string> variables;       // unordered_map to store variables and their values
 
-    for (const auto& node : ast) {                               // Iterate through each AST node which is a part of the AST(Abstract Syntax Tree)
-
-        // Check the type of the node and perform the corresponding action on it
-        
-        if (node.type == NodeType::SAY_STATEMENT) {               // If the node is SAY STATEMENT, print the value which is a string or a variable
-            if (variables.find(node.value) != variables.end()) {
-                std::cout << variables[node.value] << std::endl; 
-            } else {
-                std::cout << node.value << std::endl;            // Otherwise, print the value directly
+    for (const auto& node : ast) {              // iterate through each AST node and perform the corresponding actions based on the node type
+        if (node.type == NodeType::SAY_STATEMENT) {                  // if the node type is a say statement, we will print the value to the console
+            if (!node.value.empty()) {
+                std::cout << node.value << std::endl;           // print the value of the say statement
+            } else if (!node.name.empty()) {                                // if the node has a name (identifier), we will print the value of the variable
+                if (variables.find(node.name) != variables.end()) {       // check the existance of variable in the map
+                    std::cout << variables[node.name] << std::endl;              // check if the variable exists in the map and print its value
+                } else {
+                    std::cerr << "Undefined variable: " << node.name << std::endl;         // if the variable does not exist, print an error message
+                }
             }
-        } else if (node.type == NodeType::LET_STATEMENT) {        // If the node is LET STATEMENT, store the variable in the map in the form of a key-value pair 
-            variables[node.name] = node.value;                   // Store the variable in the map
+        }
+
+        else if (node.type == NodeType::LET_STATEMENT) {             // if the node type is a let statement, we will store the variable in the map
+            variables[node.name] = node.value;           // store the variable name and value in the unordered_map
         }
     }
 }

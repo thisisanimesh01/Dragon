@@ -7,7 +7,8 @@
 
 enum class NodeType {              // Enumeration to represent different types of AST nodes
     SAY_STATEMENT,                // Node type for say statements
-    LET_STATEMENT                 // Node type for let statements
+    LET_STATEMENT ,             // Node type for let statements
+    Identifier,                   // Node type for identifiers (variables)
     // we'll add  more node types as needed
 };
 
