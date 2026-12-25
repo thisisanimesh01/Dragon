@@ -34,8 +34,11 @@ private:
     RuntimeConfig config_;
     std::shared_ptr<Environment> globals_;
     std::shared_ptr<Environment> env_;
+    std::vector<std::weak_ptr<Environment>> allEnvs_;
     std::vector<std::string> callStack_;
     size_t steps_ = 0;
+
+    std::shared_ptr<Environment> createEnv(std::shared_ptr<Environment> parent);
 
     void countStep(const SourceSpan& span);
     void executeStmt(const Stmt* stmt, bool allowRedefine);

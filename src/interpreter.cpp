@@ -116,7 +116,7 @@ public:
 
         CallFrameGuard frameGuard(interpreter.callStack_,
                                   name_ + " (" + callSpan.filename + ":" + std::to_string(callSpan.line) + ")");
-        auto fnEnv = std::make_shared<Environment>(closure_);
+        auto fnEnv = interpreter.createEnv(closure_);
         for (size_t i = 0; i < params_.size(); ++i) {
             fnEnv->define(params_[i], args[i], false, callSpan);
         }
@@ -140,14 +140,23 @@ Interpreter::Interpreter(RuntimeConfig config)
     : config_(config),
       globals_(std::make_shared<Environment>()),
       env_(globals_) {
+    allEnvs_.push_back(globals_);
     registerStdlib(globals_);
 }
 
 Interpreter::~Interpreter() {
-    // Break any self-referential closure cycles on teardown
-    if (globals_) {
-        globals_->clear();
+    // Break any self-referential closure cycles across all environments on teardown
+    for (auto& weakEnv : allEnvs_) {
+        if (auto env = weakEnv.lock()) {
+            env->clear();
+        }
     }
+}
+
+std::shared_ptr<Environment> Interpreter::createEnv(std::shared_ptr<Environment> parent) {
+    auto env = std::make_shared<Environment>(std::move(parent));
+    allEnvs_.push_back(env);
+    return env;
 }
 
 void Interpreter::runtimeError(const SourceSpan& span, const std::string& message) {
@@ -195,12 +204,12 @@ void Interpreter::executeStmt(const Stmt* stmt, bool allowRedefine) {
     } else if (auto* exprStmt = dynamic_cast<const ExprStmt*>(stmt)) {
         evalExpr(exprStmt->expr.get());
     } else if (auto* blockStmt = dynamic_cast<const BlockStmt*>(stmt)) {
-        auto childEnv = std::make_shared<Environment>(env_);
+        auto childEnv = createEnv(env_);
         executeBlock(blockStmt, childEnv);
     } else if (auto* ifStmt = dynamic_cast<const IfStmt*>(stmt)) {
         Value cond = evalExpr(ifStmt->condition.get());
         if (cond.isTruthy()) {
-            auto childEnv = std::make_shared<Environment>(env_);
+            auto childEnv = createEnv(env_);
             executeBlock(ifStmt->thenBranch.get(), childEnv);
         } else if (ifStmt->elseBranch) {
             executeStmt(ifStmt->elseBranch.get(), false);
@@ -208,7 +217,7 @@ void Interpreter::executeStmt(const Stmt* stmt, bool allowRedefine) {
     } else if (auto* whileStmt = dynamic_cast<const WhileStmt*>(stmt)) {
         while (evalExpr(whileStmt->condition.get()).isTruthy()) {
             countStep(whileStmt->span);
-            auto loopEnv = std::make_shared<Environment>(env_);
+            auto loopEnv = createEnv(env_);
             try {
                 executeBlock(whileStmt->body.get(), loopEnv);
             } catch (BreakSignal&) {
@@ -223,7 +232,7 @@ void Interpreter::executeStmt(const Stmt* stmt, bool allowRedefine) {
             auto listCopy = *iterVal.asList();
             for (const auto& item : listCopy) {
                 countStep(forStmt->span);
-                auto loopEnv = std::make_shared<Environment>(env_);
+                auto loopEnv = createEnv(env_);
                 loopEnv->define(forStmt->varName, item, true, forStmt->span);
                 try {
                     executeBlock(forStmt->body.get(), loopEnv);
@@ -237,7 +246,7 @@ void Interpreter::executeStmt(const Stmt* stmt, bool allowRedefine) {
             std::string s = iterVal.asString();
             for (char ch : s) {
                 countStep(forStmt->span);
-                auto loopEnv = std::make_shared<Environment>(env_);
+                auto loopEnv = createEnv(env_);
                 loopEnv->define(forStmt->varName, Value(std::string(1, ch)), true, forStmt->span);
                 try {
                     executeBlock(forStmt->body.get(), loopEnv);
