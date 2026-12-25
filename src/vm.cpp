@@ -1,0 +1,806 @@
+#include "vm.h"
+
+#include "compiler.h"
+#include "lexer.h"
+#include "parser.h"
+#include "semantic.h"
+#include "stdlib_modules.h"
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <limits>
+#include <sstream>
+#include <unordered_set>
+
+namespace dragon {
+
+namespace {
+
+class VmClosureCallable : public Callable {
+public:
+    VmClosureCallable(DragonVM* vm, GcClosure* closure)
+        : vm_(vm), closure_(closure) {}
+
+    std::string name() const override { return closure_->proto->name; }
+    size_t minArity() const override { return closure_->proto->minArity; }
+    size_t maxArity() const override {
+        return closure_->proto->hasVariadic ? std::numeric_limits<size_t>::max()
+                                            : closure_->proto->maxArity;
+    }
+    GcClosure* rawClosure() const { return closure_; }
+
+    Value call(Interpreter&, const std::vector<Value>& args, const SourceSpan& callSpan) override {
+        return vm_->invokeClosure(closure_, args, callSpan);
+    }
+
+private:
+    DragonVM* vm_;
+    GcClosure* closure_;
+};
+
+bool vmAddOverflow(int64_t a, int64_t b, int64_t& out) {
+    if ((b > 0 && a > std::numeric_limits<int64_t>::max() - b) ||
+        (b < 0 && a < std::numeric_limits<int64_t>::min() - b)) {
+        return true;
+    }
+    out = a + b;
+    return false;
+}
+
+bool vmSubOverflow(int64_t a, int64_t b, int64_t& out) {
+    if ((b < 0 && a > std::numeric_limits<int64_t>::max() + b) ||
+        (b > 0 && a < std::numeric_limits<int64_t>::min() + b)) {
+        return true;
+    }
+    out = a - b;
+    return false;
+}
+
+bool vmMulOverflow(int64_t a, int64_t b, int64_t& out) {
+    if (a == 0 || b == 0) {
+        out = 0;
+        return false;
+    }
+    if (a > 0) {
+        if (b > 0) {
+            if (a > std::numeric_limits<int64_t>::max() / b) return true;
+        } else {
+            if (b < std::numeric_limits<int64_t>::min() / a) return true;
+        }
+    } else {
+        if (b > 0) {
+            if (a < std::numeric_limits<int64_t>::min() / b) return true;
+        } else {
+            if (b < std::numeric_limits<int64_t>::max() / a) return true;
+        }
+    }
+    out = a * b;
+    return false;
+}
+
+} // namespace
+
+DragonVM::DragonVM(RuntimeConfig config)
+    : config_(std::move(config)), bridgeInterp_(config_) {}
+
+DragonVM::~DragonVM() {
+    stack_.clear();
+    frames_.clear();
+    openUpvalues_.clear();
+    activeCallables_.clear();
+    gc_.freeAll();
+}
+
+void DragonVM::push(Value v) {
+    if (stack_.size() >= 65536) {
+        vmError(SourceSpan{}, "VM operand stack overflow (65536)");
+    }
+    stack_.push_back(std::move(v));
+    if (stack_.size() > peakStack_) {
+        peakStack_ = stack_.size();
+    }
+}
+
+Value DragonVM::pop() {
+    if (stack_.empty()) {
+        vmError(SourceSpan{}, "VM operand stack underflow");
+    }
+    Value v = std::move(stack_.back());
+    stack_.pop_back();
+    return v;
+}
+
+const Value& DragonVM::peek(size_t dist) const {
+    return stack_[stack_.size() - 1 - dist];
+}
+
+GcUpvalue* DragonVM::captureUpvalue(size_t stackSlot) {
+    for (GcUpvalue* uv : openUpvalues_) {
+        if (uv->isOpen && uv->stackIndex == stackSlot) {
+            return uv;
+        }
+    }
+    GcUpvalue* created = gc_.allocate<GcUpvalue>(stackSlot);
+    openUpvalues_.push_back(created);
+    return created;
+}
+
+void DragonVM::closeUpvalues(size_t lastSlot) {
+    for (auto it = openUpvalues_.begin(); it != openUpvalues_.end();) {
+        GcUpvalue* uv = *it;
+        if (uv->isOpen && uv->stackIndex >= lastSlot) {
+            if (uv->stackIndex < stack_.size()) {
+                uv->closed = stack_[uv->stackIndex];
+            }
+            uv->isOpen = false;
+            it = openUpvalues_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
+void DragonVM::collectGarbage() {
+    gc_.collect([&](const std::function<void(GcObject*)>& mark) {
+        std::unordered_set<const void*> visitedContainers;
+        auto markValue = [&](auto& self, const Value& v) -> void {
+            if (v.isCallable()) {
+                if (auto* vc = dynamic_cast<const VmClosureCallable*>(v.asCallable().get())) {
+                    mark(vc->rawClosure());
+                }
+            } else if (v.isList()) {
+                if (visitedContainers.insert(v.asList().get()).second) {
+                    for (const auto& el : *v.asList()) self(self, el);
+                }
+            } else if (v.isMap()) {
+                if (visitedContainers.insert(v.asMap().get()).second) {
+                    for (const auto& kv : v.asMap()->entries) self(self, kv.second);
+                }
+            } else if (v.isStructInstance()) {
+                if (visitedContainers.insert(v.asStructInstance().get()).second) {
+                    for (const auto& kv : v.asStructInstance()->fields) self(self, kv.second);
+                }
+            } else if (v.isStructType()) {
+                for (const auto& m : v.asStructType()->methods) {
+                    if (auto* vc = dynamic_cast<const VmClosureCallable*>(m.second.get())) {
+                        mark(vc->rawClosure());
+                    }
+                }
+            } else if (v.isModule()) {
+                for (const auto& ex : v.asModule()->exports) self(self, ex.second);
+            }
+        };
+
+        for (const auto& v : stack_) markValue(markValue, v);
+        for (const auto& f : frames_) mark(f.closure);
+        for (GcUpvalue* uv : openUpvalues_) {
+            mark(uv);
+            if (!uv->isOpen) markValue(markValue, uv->closed);
+        }
+        for (const auto& kv : bridgeInterp_.globals()->values()) {
+            markValue(markValue, kv.second);
+        }
+    });
+}
+
+void DragonVM::vmError(const SourceSpan& span, const std::string& msg) {
+    std::vector<std::string> cs;
+    for (size_t i = 0; i < frames_.size(); ++i) {
+        if (frames_[i].closure && frames_[i].closure->proto) {
+            cs.push_back(frames_[i].closure->proto->name);
+        }
+    }
+    throw DragonError(ErrorCategory::Runtime, span, msg, std::move(cs));
+}
+
+bool DragonVM::handleThrownValue(const Value& thrown, const SourceSpan& span) {
+    while (!tryStack_.empty()) {
+        VmTryHandler h = tryStack_.back();
+        tryStack_.pop_back();
+        while (frames_.size() > h.frameIndex + 1) {
+            closeUpvalues(frames_.back().baseSlot);
+            frames_.pop_back();
+        }
+        closeUpvalues(h.stackDepth);
+        stack_.resize(h.stackDepth);
+
+        if (h.catchIp != 0xFFFF) {
+            push(thrown);
+            frames_.back().ip = h.catchIp;
+            return true;
+        }
+        if (h.finallyIp != 0xFFFF) {
+            frames_.back().ip = h.finallyIp;
+            return true;
+        }
+    }
+    (void)span;
+    return false;
+}
+
+Value DragonVM::applyBinOp(const std::string& op, const Value& left, const Value& right, const SourceSpan& span) {
+    if (op == "==") return Value(left.equals(right));
+    if (op == "!=") return Value(!left.equals(right));
+
+    if (op == "in") {
+        if (right.isList()) {
+            for (const auto& item : *right.asList()) {
+                if (left.equals(item)) return Value(true);
+            }
+            return Value(false);
+        }
+        if (right.isString()) {
+            if (!left.isString()) vmError(span, "Left operand of 'in' for string must be a string");
+            return Value(right.asString().find(left.asString()) != std::string::npos);
+        }
+        if (right.isMap()) {
+            MapKey key;
+            if (!toMapKey(left, key)) return Value(false);
+            return Value(right.asMap()->entries.find(key) != right.asMap()->entries.end());
+        }
+        vmError(span, "Right operand of 'in' must be a list, map, or string");
+    }
+
+    if (op == "+" && left.isString() && right.isString()) {
+        return Value(left.asString() + right.asString());
+    }
+    if (op == "+" && left.isList() && right.isList()) {
+        auto combined = std::make_shared<std::vector<Value>>(*left.asList());
+        combined->insert(combined->end(), right.asList()->begin(), right.asList()->end());
+        return Value(combined);
+    }
+    if (left.isString() && right.isString() && (op == "<" || op == "<=" || op == ">" || op == ">=")) {
+        if (op == "<") return Value(left.asString() < right.asString());
+        if (op == "<=") return Value(left.asString() <= right.asString());
+        if (op == ">") return Value(left.asString() > right.asString());
+        return Value(left.asString() >= right.asString());
+    }
+    if (left.isInt() && right.isInt()) {
+        int64_t a = left.asInt(), b = right.asInt(), out = 0;
+        if (op == "+") { if (vmAddOverflow(a, b, out)) vmError(span, "Integer addition overflow"); return Value(out); }
+        if (op == "-") { if (vmSubOverflow(a, b, out)) vmError(span, "Integer subtraction overflow"); return Value(out); }
+        if (op == "*") { if (vmMulOverflow(a, b, out)) vmError(span, "Integer multiplication overflow"); return Value(out); }
+        if (op == "/") {
+            if (b == 0) vmError(span, "Division by zero");
+            if (a == std::numeric_limits<int64_t>::min() && b == -1) vmError(span, "Integer division overflow");
+            return Value(a / b);
+        }
+        if (op == "%") {
+            if (b == 0) vmError(span, "Modulo by zero");
+            if (a == std::numeric_limits<int64_t>::min() && b == -1) vmError(span, "Integer modulo overflow");
+            return Value(a % b);
+        }
+        if (op == "<") return Value(a < b);
+        if (op == "<=") return Value(a <= b);
+        if (op == ">") return Value(a > b);
+        if (op == ">=") return Value(a >= b);
+    }
+    if (left.isNumber() && right.isNumber()) {
+        if (op == "<" || op == "<=" || op == ">" || op == ">=") {
+            bool unordered = false;
+            int cmp = compareNumbers(left, right, unordered);
+            if (unordered) return Value(false);
+            if (op == "<") return Value(cmp < 0);
+            if (op == "<=") return Value(cmp <= 0);
+            if (op == ">") return Value(cmp > 0);
+            return Value(cmp >= 0);
+        }
+        double a = left.toDouble(), b = right.toDouble();
+        if (op == "+") return Value(a + b);
+        if (op == "-") return Value(a - b);
+        if (op == "*") return Value(a * b);
+        if (op == "/") {
+            if (b == 0.0) vmError(span, "Division by zero");
+            return Value(a / b);
+        }
+        if (op == "%") vmError(span, "Modulo '%' requires integer operands");
+    }
+    vmError(span, "Invalid operands for '" + op + "': " + left.typeName() + " and " + right.typeName());
+}
+
+void DragonVM::callClosure(GcClosure* closure, uint8_t argCount, const SourceSpan& span) {
+    const FunctionProto* proto = closure->proto;
+    if (argCount < proto->minArity ||
+        (!proto->hasVariadic && argCount > proto->maxArity)) {
+        vmError(span, "Function '" + proto->name + "' arity mismatch");
+    }
+    if (frames_.size() >= config_.maxCallDepth) {
+        vmError(span, "Maximum call stack depth (" + std::to_string(config_.maxCallDepth) + ") exceeded");
+    }
+
+    size_t calleeSlot = stack_.size() - 1 - argCount;
+    if (closure->boundThis) {
+        stack_[calleeSlot] = Value(closure->boundThis);
+    }
+
+    size_t regularCount = proto->hasVariadic ? proto->defaultProtos.size() - 1 : proto->defaultProtos.size();
+    std::vector<Value> extraArgs;
+    if (proto->hasVariadic && argCount > regularCount) {
+        for (size_t i = regularCount; i < argCount; ++i) {
+            extraArgs.push_back(stack_[calleeSlot + 1 + i]);
+        }
+        stack_.resize(calleeSlot + 1 + regularCount);
+    }
+
+    // Fill defaults for omitted optional parameters
+    for (size_t i = argCount; i < regularCount; ++i) {
+        uint16_t dpIdx = proto->defaultProtos[i];
+        if (dpIdx != 0xFFFF) {
+            const auto& mod = loadedModules_.back();
+            GcClosure* defCl = gc_.allocate<GcClosure>(&mod.protos[dpIdx]);
+            for (size_t u = 0; u < defCl->proto->upvalueCount; ++u) {
+                defCl->upvalues.push_back(closure->upvalues[u]);
+            }
+            Value defVal = invokeClosure(defCl, {}, span);
+            push(std::move(defVal));
+        } else {
+            push(Value());
+        }
+    }
+
+    if (proto->hasVariadic) {
+        auto rest = std::make_shared<std::vector<Value>>(std::move(extraArgs));
+        push(Value(rest));
+    }
+
+    frames_.push_back(VmFrame{closure, 0, calleeSlot});
+    if (frames_.size() > maxDepthSeen_) {
+        maxDepthSeen_ = frames_.size();
+    }
+}
+
+Value DragonVM::invokeClosure(GcClosure* closure, const std::vector<Value>& args, const SourceSpan& span) {
+    size_t targetDepth = frames_.size();
+    push(Value(std::make_shared<VmClosureCallable>(this, closure)));
+    for (const auto& a : args) {
+        push(a);
+    }
+    callClosure(closure, static_cast<uint8_t>(args.size()), span);
+    return runLoop(targetDepth);
+}
+
+Value DragonVM::execute(const BytecodeModule& mod) {
+    loadedModules_.push_back(mod);
+    const BytecodeModule& storedMod = loadedModules_.back();
+
+    GcClosure* mainClosure = gc_.allocate<GcClosure>(&storedMod.protos[0]);
+    push(Value(std::make_shared<VmClosureCallable>(this, mainClosure)));
+    frames_.push_back(VmFrame{mainClosure, 0, 0});
+    return runLoop(0);
+}
+
+Value DragonVM::runLoop(size_t targetFrameDepth) {
+    auto readU16 = [&](VmFrame& f) -> uint16_t {
+        const auto& code = f.closure->proto->chunk.code;
+        uint16_t v = static_cast<uint16_t>(code[f.ip]) |
+                     (static_cast<uint16_t>(code[f.ip + 1]) << 8);
+        f.ip += 2;
+        return v;
+    };
+
+    while (frames_.size() > targetFrameDepth) {
+        VmFrame& frame = frames_.back();
+        const Chunk& chunk = frame.closure->proto->chunk;
+        if (frame.ip >= chunk.code.size()) {
+            closeUpvalues(frame.baseSlot);
+            frames_.pop_back();
+            pop();
+            push(Value());
+            if (frames_.size() == targetFrameDepth) return pop();
+            continue;
+        }
+
+        SourceSpan span = frame.ip < chunk.spans.size() ? chunk.spans[frame.ip] : SourceSpan{};
+        steps_++;
+        if (config_.maxSteps > 0 && steps_ > config_.maxSteps) {
+            vmError(span, "Execution step budget (" + std::to_string(config_.maxSteps) + ") exceeded");
+        }
+        if (gc_.shouldCollect()) {
+            collectGarbage();
+        }
+
+        OpCode op = static_cast<OpCode>(chunk.code[frame.ip++]);
+        try {
+            switch (op) {
+                case OpCode::OP_CONSTANT: {
+                    uint16_t idx = readU16(frame);
+                    push(chunk.constants[idx]);
+                    break;
+                }
+                case OpCode::OP_NULL: push(Value()); break;
+                case OpCode::OP_TRUE: push(Value(true)); break;
+                case OpCode::OP_FALSE: push(Value(false)); break;
+                case OpCode::OP_POP: pop(); break;
+                case OpCode::OP_DUP: push(peek(0)); break;
+
+                case OpCode::OP_DEFINE_GLOBAL: {
+                    uint16_t nameIdx = readU16(frame);
+                    bool isConst = chunk.code[frame.ip++] != 0;
+                    const std::string& name = chunk.constants[nameIdx].asString();
+                    bridgeInterp_.globals()->define(name, pop(), true, span, isConst);
+                    break;
+                }
+                case OpCode::OP_GET_GLOBAL: {
+                    uint16_t nameIdx = readU16(frame);
+                    const std::string& name = chunk.constants[nameIdx].asString();
+                    push(bridgeInterp_.globals()->get(name, span));
+                    break;
+                }
+                case OpCode::OP_SET_GLOBAL: {
+                    uint16_t nameIdx = readU16(frame);
+                    const std::string& name = chunk.constants[nameIdx].asString();
+                    bridgeInterp_.globals()->assign(name, peek(0), span);
+                    break;
+                }
+                case OpCode::OP_GET_LOCAL: {
+                    uint16_t slot = readU16(frame);
+                    push(stack_[frame.baseSlot + slot]);
+                    break;
+                }
+                case OpCode::OP_SET_LOCAL: {
+                    uint16_t slot = readU16(frame);
+                    stack_[frame.baseSlot + slot] = peek(0);
+                    break;
+                }
+                case OpCode::OP_GET_UPVALUE: {
+                    uint16_t slot = readU16(frame);
+                    GcUpvalue* uv = frame.closure->upvalues[slot];
+                    push(uv->isOpen ? stack_[uv->stackIndex] : uv->closed);
+                    break;
+                }
+                case OpCode::OP_SET_UPVALUE: {
+                    uint16_t slot = readU16(frame);
+                    GcUpvalue* uv = frame.closure->upvalues[slot];
+                    if (uv->isOpen) stack_[uv->stackIndex] = peek(0);
+                    else uv->closed = peek(0);
+                    break;
+                }
+                case OpCode::OP_CLOSE_UPVALUE: {
+                    closeUpvalues(stack_.size() - 1);
+                    pop();
+                    break;
+                }
+                case OpCode::OP_ADD: { Value b = pop(); Value a = pop(); push(applyBinOp("+", a, b, span)); break; }
+                case OpCode::OP_SUB: { Value b = pop(); Value a = pop(); push(applyBinOp("-", a, b, span)); break; }
+                case OpCode::OP_MUL: { Value b = pop(); Value a = pop(); push(applyBinOp("*", a, b, span)); break; }
+                case OpCode::OP_DIV: { Value b = pop(); Value a = pop(); push(applyBinOp("/", a, b, span)); break; }
+                case OpCode::OP_MOD: { Value b = pop(); Value a = pop(); push(applyBinOp("%", a, b, span)); break; }
+                case OpCode::OP_EQ: { Value b = pop(); Value a = pop(); push(applyBinOp("==", a, b, span)); break; }
+                case OpCode::OP_NEQ: { Value b = pop(); Value a = pop(); push(applyBinOp("!=", a, b, span)); break; }
+                case OpCode::OP_LT: { Value b = pop(); Value a = pop(); push(applyBinOp("<", a, b, span)); break; }
+                case OpCode::OP_LE: { Value b = pop(); Value a = pop(); push(applyBinOp("<=", a, b, span)); break; }
+                case OpCode::OP_GT: { Value b = pop(); Value a = pop(); push(applyBinOp(">", a, b, span)); break; }
+                case OpCode::OP_GE: { Value b = pop(); Value a = pop(); push(applyBinOp(">=", a, b, span)); break; }
+                case OpCode::OP_IN: { Value b = pop(); Value a = pop(); push(applyBinOp("in", a, b, span)); break; }
+                case OpCode::OP_NEG: {
+                    Value v = pop();
+                    if (v.isInt()) {
+                        if (v.asInt() == std::numeric_limits<int64_t>::min()) vmError(span, "Integer negation overflow");
+                        push(Value(-v.asInt()));
+                    } else if (v.isFloat()) {
+                        push(Value(-v.asFloat()));
+                    } else {
+                        vmError(span, "Unary '-' requires a numeric operand");
+                    }
+                    break;
+                }
+                case OpCode::OP_POS: {
+                    Value v = pop();
+                    if (!v.isNumber()) vmError(span, "Unary '+' requires a numeric operand");
+                    push(v);
+                    break;
+                }
+                case OpCode::OP_NOT: {
+                    push(Value(!pop().isTruthy()));
+                    break;
+                }
+                case OpCode::OP_JUMP: {
+                    uint16_t off = readU16(frame);
+                    frame.ip += off;
+                    break;
+                }
+                case OpCode::OP_JUMP_IF_FALSE: {
+                    uint16_t off = readU16(frame);
+                    if (!pop().isTruthy()) frame.ip += off;
+                    break;
+                }
+                case OpCode::OP_JUMP_IF_FALSE_KEEP: {
+                    uint16_t off = readU16(frame);
+                    if (!peek(0).isTruthy()) frame.ip += off;
+                    break;
+                }
+                case OpCode::OP_JUMP_IF_TRUE_KEEP: {
+                    uint16_t off = readU16(frame);
+                    if (peek(0).isTruthy()) frame.ip += off;
+                    break;
+                }
+                case OpCode::OP_LOOP: {
+                    uint16_t off = readU16(frame);
+                    frame.ip -= off;
+                    break;
+                }
+                case OpCode::OP_CLOSURE: {
+                    uint16_t protoIdx = readU16(frame);
+                    const BytecodeModule& mod = loadedModules_.back();
+                    const FunctionProto* p = &mod.protos[protoIdx];
+                    GcClosure* cl = gc_.allocate<GcClosure>(p);
+                    for (uint16_t i = 0; i < p->upvalueCount; ++i) {
+                        bool isLocal = chunk.code[frame.ip++] != 0;
+                        uint16_t idx = readU16(frame);
+                        if (isLocal) {
+                            cl->upvalues.push_back(captureUpvalue(frame.baseSlot + idx));
+                        } else {
+                            cl->upvalues.push_back(frame.closure->upvalues[idx]);
+                        }
+                    }
+                    push(Value(std::make_shared<VmClosureCallable>(this, cl)));
+                    break;
+                }
+                case OpCode::OP_CALL: {
+                    uint8_t argc = chunk.code[frame.ip++];
+                    Value callee = peek(argc);
+                    if (callee.isCallable()) {
+                        if (auto* vc = dynamic_cast<VmClosureCallable*>(callee.asCallable().get())) {
+                            callClosure(vc->rawClosure(), argc, span);
+                        } else {
+                            std::vector<Value> args(argc);
+                            for (int i = argc - 1; i >= 0; --i) args[i] = pop();
+                            pop(); // callee
+                            const CallablePtr& fn = callee.asCallable();
+                            if (args.size() < fn->minArity() || args.size() > fn->maxArity()) {
+                                vmError(span, "Function '" + fn->name() + "' arity mismatch");
+                            }
+                            push(fn->call(bridgeInterp_, args, span));
+                        }
+                    } else if (callee.isStructType()) {
+                        std::vector<Value> args(argc);
+                        for (int i = argc - 1; i >= 0; --i) args[i] = pop();
+                        pop();
+                        const auto& st = callee.asStructType();
+                        if (args.size() != st->fields.size()) {
+                            vmError(span, "Struct '" + st->structName + "' constructor arity mismatch");
+                        }
+                        push(st->call(bridgeInterp_, args, span));
+                    } else {
+                        vmError(span, "Value of type '" + callee.typeName() + "' is not callable");
+                    }
+                    break;
+                }
+                case OpCode::OP_RETURN: {
+                    Value retVal = pop();
+                    size_t base = frame.baseSlot;
+                    closeUpvalues(base);
+                    frames_.pop_back();
+                    stack_.resize(base);
+                    push(std::move(retVal));
+                    if (frames_.size() == targetFrameDepth) {
+                        return pop();
+                    }
+                    break;
+                }
+                case OpCode::OP_BUILD_LIST: {
+                    uint16_t count = readU16(frame);
+                    auto list = std::make_shared<std::vector<Value>>(count);
+                    for (int i = static_cast<int>(count) - 1; i >= 0; --i) {
+                        (*list)[static_cast<size_t>(i)] = pop();
+                    }
+                    push(Value(list));
+                    break;
+                }
+                case OpCode::OP_BUILD_MAP: {
+                    uint16_t count = readU16(frame);
+                    auto m = std::make_shared<MapData>();
+                    std::vector<std::pair<Value, Value>> pairs(count);
+                    for (int i = static_cast<int>(count) - 1; i >= 0; --i) {
+                        Value v = pop();
+                        Value k = pop();
+                        pairs[static_cast<size_t>(i)] = {std::move(k), std::move(v)};
+                    }
+                    for (auto& kv : pairs) {
+                        MapKey key;
+                        if (!toMapKey(kv.first, key)) {
+                            vmError(span, "Unhashable map key type '" + kv.first.typeName() + "'");
+                        }
+                        m->entries[std::move(key)] = std::move(kv.second);
+                    }
+                    push(Value(m));
+                    break;
+                }
+                case OpCode::OP_GET_INDEX: {
+                    Value idx = pop();
+                    Value obj = pop();
+                    if (obj.isMap()) {
+                        MapKey key;
+                        if (!toMapKey(idx, key)) vmError(span, "Unhashable map key");
+                        auto it = obj.asMap()->entries.find(key);
+                        if (it == obj.asMap()->entries.end()) vmError(span, "Key not found in map");
+                        push(it->second);
+                    } else if (obj.isList()) {
+                        if (!idx.isInt()) vmError(span, "List index must be an integer");
+                        int64_t i = idx.asInt();
+                        const auto& vec = *obj.asList();
+                        if (i < 0 || static_cast<size_t>(i) >= vec.size()) vmError(span, "List index out of bounds");
+                        push(vec[static_cast<size_t>(i)]);
+                    } else if (obj.isString()) {
+                        if (!idx.isInt()) vmError(span, "String index must be an integer");
+                        int64_t i = idx.asInt();
+                        const auto& s = obj.asString();
+                        if (i < 0 || static_cast<size_t>(i) >= s.size()) vmError(span, "String index out of bounds");
+                        push(Value(std::string(1, s[static_cast<size_t>(i)])));
+                    } else {
+                        vmError(span, "Type '" + obj.typeName() + "' is not indexable");
+                    }
+                    break;
+                }
+                case OpCode::OP_SET_INDEX: {
+                    Value val = pop();
+                    Value idx = pop();
+                    Value obj = pop();
+                    if (obj.isList()) {
+                        if (!idx.isInt()) vmError(span, "List index must be an integer");
+                        int64_t i = idx.asInt();
+                        auto& vec = *obj.asList();
+                        if (i < 0 || static_cast<size_t>(i) >= vec.size()) vmError(span, "List index out of bounds");
+                        if (wouldCreateContainerCycle(obj.asList().get(), val)) {
+                            vmError(span, "Cyclic list reference is not allowed");
+                        }
+                        vec[static_cast<size_t>(i)] = val;
+                        push(val);
+                    } else if (obj.isMap()) {
+                        MapKey key;
+                        if (!toMapKey(idx, key)) vmError(span, "Unhashable map key");
+                        if (wouldCreateContainerCycle(obj.asMap().get(), val)) {
+                            vmError(span, "Cyclic map reference is not allowed");
+                        }
+                        obj.asMap()->entries[std::move(key)] = val;
+                        push(val);
+                    } else {
+                        vmError(span, "Index assignment requires a list or map");
+                    }
+                    break;
+                }
+                case OpCode::OP_SLICE: {
+                    uint8_t flags = chunk.code[frame.ip++];
+                    Value endVal = (flags & 2) ? pop() : Value();
+                    Value startVal = (flags & 1) ? pop() : Value();
+                    Value obj = pop();
+                    if (!obj.isList() && !obj.isString()) vmError(span, "Slice requires a list or string");
+                    int64_t n = obj.isList() ? static_cast<int64_t>(obj.asList()->size())
+                                             : static_cast<int64_t>(obj.asString().size());
+                    int64_t start = (flags & 1) ? std::max<int64_t>(0, std::min(startVal.asInt(), n)) : 0;
+                    int64_t end = (flags & 2) ? std::max<int64_t>(start, std::min(endVal.asInt(), n)) : n;
+                    if (obj.isList()) {
+                        const auto& src = *obj.asList();
+                        push(Value(std::make_shared<std::vector<Value>>(src.begin() + start, src.begin() + end)));
+                    } else {
+                        push(Value(obj.asString().substr(static_cast<size_t>(start), static_cast<size_t>(end - start))));
+                    }
+                    break;
+                }
+                case OpCode::OP_GET_MEMBER: {
+                    uint16_t nameIdx = readU16(frame);
+                    const std::string& mem = chunk.constants[nameIdx].asString();
+                    Value obj = pop();
+                    if (obj.isStructInstance()) {
+                        auto inst = obj.asStructInstance();
+                        auto fit = inst->fields.find(mem);
+                        if (fit != inst->fields.end()) {
+                            push(fit->second);
+                        } else {
+                            auto mit = inst->type->methods.find(mem);
+                            if (mit != inst->type->methods.end()) {
+                                auto* vc = dynamic_cast<VmClosureCallable*>(mit->second.get());
+                                GcClosure* bound = gc_.allocate<GcClosure>(vc->rawClosure()->proto, inst);
+                                bound->upvalues = vc->rawClosure()->upvalues;
+                                push(Value(std::make_shared<VmClosureCallable>(this, bound)));
+                            } else {
+                                vmError(span, "Struct has no member '" + mem + "'");
+                            }
+                        }
+                    } else if (obj.isModule()) {
+                        auto it = obj.asModule()->exports.find(mem);
+                        if (it == obj.asModule()->exports.end()) vmError(span, "Module has no export '" + mem + "'");
+                        push(it->second);
+                    } else {
+                        vmError(span, "Member access '.' requires a struct instance or module");
+                    }
+                    break;
+                }
+                case OpCode::OP_SET_MEMBER: {
+                    uint16_t nameIdx = readU16(frame);
+                    const std::string& mem = chunk.constants[nameIdx].asString();
+                    Value val = pop();
+                    Value obj = pop();
+                    if (!obj.isStructInstance()) vmError(span, "Member assignment requires a struct instance");
+                    auto inst = obj.asStructInstance();
+                    auto it = inst->fields.find(mem);
+                    if (it == inst->fields.end()) vmError(span, "Struct has no field '" + mem + "'");
+                    if (wouldCreateContainerCycle(inst.get(), val)) vmError(span, "Cyclic struct reference not allowed");
+                    it->second = val;
+                    push(val);
+                    break;
+                }
+                case OpCode::OP_STRUCT: {
+                    uint16_t stIdx = readU16(frame);
+                    const auto& mod = loadedModules_.back();
+                    const StructProto& sp = mod.structs[stIdx];
+                    std::unordered_map<std::string, CallablePtr> methods;
+                    for (const auto& m : sp.methods) {
+                        GcClosure* cl = gc_.allocate<GcClosure>(&mod.protos[m.second]);
+                        methods[m.first] = std::make_shared<VmClosureCallable>(this, cl);
+                    }
+                    push(Value(std::make_shared<StructType>(sp.name, sp.fields, std::move(methods))));
+                    break;
+                }
+                case OpCode::OP_PUSH_TRY: {
+                    uint16_t catchIp = readU16(frame);
+                    uint16_t finallyIp = readU16(frame);
+                    tryStack_.push_back(VmTryHandler{frames_.size() - 1, stack_.size(), catchIp, finallyIp});
+                    break;
+                }
+                case OpCode::OP_POP_TRY: {
+                    if (!tryStack_.empty()) tryStack_.pop_back();
+                    break;
+                }
+                case OpCode::OP_THROW: {
+                    Value thrown = pop();
+                    if (!handleThrownValue(thrown, span)) {
+                        vmError(span, "Uncaught exception: " + thrown.toString());
+                    }
+                    break;
+                }
+                case OpCode::OP_SAY: {
+                    std::cout << pop().toString() << "\n";
+                    break;
+                }
+                case OpCode::OP_INTERP: {
+                    uint16_t count = readU16(frame);
+                    std::vector<std::string> parts(count);
+                    for (int i = static_cast<int>(count) - 1; i >= 0; --i) {
+                        parts[static_cast<size_t>(i)] = pop().toString();
+                    }
+                    std::ostringstream oss;
+                    for (const auto& p : parts) oss << p;
+                    push(Value(oss.str()));
+                    break;
+                }
+                case OpCode::OP_IMPORT: {
+                    uint16_t pIdx = readU16(frame);
+                    uint16_t aIdx = readU16(frame);
+                    const std::string& path = chunk.constants[pIdx].asString();
+                    const std::string& alias = chunk.constants[aIdx].asString();
+                    ModulePtr mod = bridgeInterp_.moduleLoader().loadModule(
+                        bridgeInterp_, path, span.filename, span);
+                    std::string bindName = alias.empty() ? ModuleLoader::defaultAliasFor(path) : alias;
+                    bridgeInterp_.globals()->define(bindName, Value(mod), true, span, true);
+                    break;
+                }
+                case OpCode::OP_EXPORT: {
+                    uint16_t nameIdx = readU16(frame);
+                    const std::string& name = chunk.constants[nameIdx].asString();
+                    if (currentModule_) {
+                        currentModule_->exports[name] = bridgeInterp_.globals()->get(name, span);
+                    }
+                    break;
+                }
+            }
+        } catch (const DragonError& err) {
+            if (err.category() == ErrorCategory::Runtime && !tryStack_.empty()) {
+                auto m = std::make_shared<MapData>();
+                m->entries[std::string("type")] = Value("runtime");
+                m->entries[std::string("message")] = Value(std::string(err.what()));
+                m->entries[std::string("line")] = Value(static_cast<int64_t>(err.span().line));
+                if (!handleThrownValue(Value(m), span)) {
+                    throw;
+                }
+            } else {
+                throw;
+            }
+        }
+    }
+
+    return Value();
+}
+
+} // namespace dragon

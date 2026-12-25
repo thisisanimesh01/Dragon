@@ -1,9 +1,12 @@
 #include "ast.h"
+#include "bytecode.h"
+#include "compiler.h"
 #include "diagnostic.h"
 #include "interpreter.h"
 #include "lexer.h"
 #include "parser.h"
 #include "semantic.h"
+#include "vm.h"
 
 #include <cstdint>
 #include <fstream>
@@ -30,6 +33,9 @@ void printHelp() {
               << "      --check <file>   Lex, parse, and semantically check <file> without executing\n"
               << "      --dump-tokens <file>  Print token stream for <file>\n"
               << "      --dump-ast <file>     Print AST for <file>\n"
+              << "      --dump-bytecode <file>  Compile and disassemble bytecode for <file>\n"
+              << "      --engine=tree|vm      Select execution engine (default: tree)\n"
+              << "      --gc-stats            Print GC statistics after VM execution\n"
               << "      --max-depth <n>  Set maximum parser & call depth (default: 256)\n"
               << "      --max-steps <n>  Set execution step budget (default: 10000000, 0 = unlimited)\n"
               << "      --sandbox-root <dir>  Restrict module imports and fs access to <dir>\n"
@@ -117,7 +123,10 @@ int runSource(const std::string& source,
               dragon::RuntimeConfig runtimeConfig,
               bool checkOnly,
               bool dumpTokens,
-              bool dumpAstFlag) {
+              bool dumpAstFlag,
+              bool dumpBytecodeFlag,
+              bool useVm,
+              bool printGcStats) {
     try {
         auto tokens = dragon::tokenize(source, filename);
         if (dumpTokens) {
@@ -133,7 +142,28 @@ int runSource(const std::string& source,
             std::cout << dragon::dumpAst(program);
             return 0;
         }
+        if (dumpBytecodeFlag) {
+            dragon::BytecodeCompiler compiler;
+            auto mod = compiler.compile(program, filename);
+            std::cout << dragon::disassembleModule(mod);
+            return 0;
+        }
         if (checkOnly) {
+            return 0;
+        }
+
+        if (useVm) {
+            dragon::BytecodeCompiler compiler;
+            auto mod = compiler.compile(program, filename);
+            dragon::DragonVM vm(runtimeConfig);
+            vm.execute(mod);
+            if (printGcStats) {
+                auto st = vm.gcStats();
+                std::cerr << "[GC] live=" << st.liveObjects
+                          << " bytes=" << st.bytesAllocated
+                          << " collections=" << st.totalCollections
+                          << " reclaimed=" << st.totalReclaimedObjects << "\n";
+            }
             return 0;
         }
 
@@ -255,6 +285,9 @@ int main(int argc, char* argv[]) {
     bool checkOnly = false;
     bool dumpTokens = false;
     bool dumpAstFlag = false;
+    bool dumpBytecodeFlag = false;
+    bool useVm = false;
+    bool printGcStats = false;
     size_t maxDepth = 256;
     dragon::RuntimeConfig runtimeConfig;
     std::string targetFile;
@@ -283,6 +316,22 @@ int main(int argc, char* argv[]) {
         }
         if (arg == "--dump-ast") {
             dumpAstFlag = true;
+            continue;
+        }
+        if (arg == "--dump-bytecode") {
+            dumpBytecodeFlag = true;
+            continue;
+        }
+        if (arg == "--engine=vm") {
+            useVm = true;
+            continue;
+        }
+        if (arg == "--engine=tree") {
+            useVm = false;
+            continue;
+        }
+        if (arg == "--gc-stats") {
+            printGcStats = true;
             continue;
         }
         if (arg == "--max-depth") {
@@ -348,5 +397,6 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    return runSource(source, targetFile, maxDepth, runtimeConfig, checkOnly, dumpTokens, dumpAstFlag);
+    return runSource(source, targetFile, maxDepth, runtimeConfig, checkOnly, dumpTokens,
+                     dumpAstFlag, dumpBytecodeFlag, useVm, printGcStats);
 }

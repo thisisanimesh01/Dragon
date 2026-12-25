@@ -13,9 +13,9 @@
 | DRAGON-12 | Complete Language Specification | DONE | Formal v0.2.0 EBNF & semantics in `docs/LANGUAGE_SPEC.md` |
 | DRAGON-13 | Advanced Language Features | DONE | `const`, compound ops, maps, `fn` lambdas, defaults/variadics, `in`, slicing, `try/catch/finally/throw`, `struct`, interpolation, UTF-8 |
 | DRAGON-14 | Module & Import System | DONE | Local modules, exports, aliases, caching, cycle & sandbox containment |
-| DRAGON-15 | Bytecode Compiler & IR | IN PROGRESS | Opcodes, constant pool, closures, disassembler, serialized `.drnc` |
-| DRAGON-16 | Bytecode Virtual Machine | PENDING | Stack VM, differential parity with tree-walk |
-| DRAGON-17 | Memory Management & GC | PENDING | Tracing / cycle-safe collector, roots, stats |
+| DRAGON-15 | Bytecode Compiler & IR | DONE | Opcodes, constant pool deduplication, folding, closures, disassembler, `.drnc` |
+| DRAGON-16 | Bytecode Virtual Machine | DONE | Stack VM (`--engine=vm`), 11/11 differential parity programs passing |
+| DRAGON-17 | Memory Management & GC | DONE | Tracing mark-and-sweep `GcHeap` with root tracing & reclamation stats |
 | DRAGON-18 | Professional Standard Library | DONE | `std/math`, `std/strings`, `std/collections`, `std/json`, `std/path`, `std/fs`, `std/datetime`, `std/random`, `std/testing`, `std/io` |
 | DRAGON-19 | Package & Project Manager | PENDING | `dragon.toml`, lockfile, `init/run/test/add/remove/install/list/build` |
 | DRAGON-20 | Source-Level Debugger | PENDING | Breakpoints, step in/over/out, stack & var inspection |

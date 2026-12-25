@@ -20,6 +20,10 @@ add_library(dragon_core STATIC
     src/module_loader.cpp
     src/stdlib_modules.cpp
     src/interpreter.cpp
+    src/gc.cpp
+    src/bytecode.cpp
+    src/compiler.cpp
+    src/vm.cpp
 )
 
 target_include_directories(dragon_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)

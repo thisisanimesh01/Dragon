@@ -1,9 +1,12 @@
 #include "ast.h"
+#include "bytecode.h"
+#include "compiler.h"
 #include "diagnostic.h"
 #include "interpreter.h"
 #include "lexer.h"
 #include "parser.h"
 #include "semantic.h"
+#include "vm.h"
 
 #include <cassert>
 #include <filesystem>
@@ -37,6 +40,19 @@ std::string runCode(const std::string& code, RuntimeConfig cfg = {}) {
     sem.analyze(prog);
     Interpreter interp(cfg);
     interp.execute(prog);
+    return cap.str();
+}
+
+std::string runVmCode(const std::string& code, RuntimeConfig cfg = {}) {
+    StdoutCapture cap;
+    auto tokens = tokenize(code, "<test>");
+    auto prog = parse(tokens);
+    SemanticAnalyzer sem;
+    sem.analyze(prog);
+    BytecodeCompiler compiler;
+    auto mod = compiler.compile(prog, "<test>");
+    DragonVM vm(cfg);
+    vm.execute(mod);
     return cap.str();
 }
 
@@ -592,6 +608,82 @@ TEST_CASE(dragon14_local_modules_cycles_and_sandbox) {
     }, "remote import rejected");
 
     fs::remove_all(tmpDir);
+}
+
+// -------------------- J. DRAGON-15/16/17 BYTECODE, VM PARITY & GC --------------------
+
+TEST_CASE(dragon15_bytecode_serialization_and_validation) {
+    auto prog = parse(tokenize("let x = 2 + 3 * 4\nsay x\n", "bc.drn"));
+    BytecodeCompiler compiler;
+    BytecodeModule mod = compiler.compile(prog, "bc.drn");
+    std::string dis = disassembleModule(mod);
+    require(dis.find("OP_CONSTANT") != std::string::npos, "disassembly missing OP_CONSTANT");
+
+    std::vector<uint8_t> bytes = serializeBytecode(mod);
+    BytecodeModule roundTrip = deserializeBytecode(bytes, "bc.drn");
+    require(roundTrip.protos.size() == mod.protos.size(), "proto count mismatch");
+
+    // Corrupted checksum rejected
+    auto badChecksum = bytes;
+    badChecksum[bytes.size() - 1] ^= 0xFF;
+    requireThrows<DragonError>([&]() { deserializeBytecode(badChecksum); }, "corrupted checksum");
+
+    // Truncated file rejected
+    std::vector<uint8_t> truncated(bytes.begin(), bytes.begin() + 6);
+    requireThrows<DragonError>([&]() { deserializeBytecode(truncated); }, "truncated drnc");
+}
+
+TEST_CASE(dragon16_differential_tree_vs_vm_parity) {
+    const std::vector<std::string> programs = {
+        "say 2 + 3 * 4\nsay (2 + 3) * 4\nsay 10 - 3 - 2\nsay -5 + 3\n",
+        "let x = 10\n{ let x = 20\nsay x }\nsay x\n",
+        "def fact(n) { if n <= 1 { return 1 }\nreturn n * fact(n - 1) }\nsay fact(6)\n",
+        "def makeCounter(s) {\nlet c = s\ndef inc() { c += 1\nreturn c }\nreturn inc\n}\n"
+        "let f = makeCounter(10)\nsay f()\nsay f()\n",
+        "let sum = 0\nfor i in [1, 2, 3, 4, 5] {\nif i == 3 { continue }\nsum += i\n}\nsay sum\n",
+        "let m = {\"a\": 1, \"b\": 2}\nm[\"a\"] += 9\nsay m[\"a\"]\nsay \"b\" in m\n",
+        "let sq = fn(x, k = 2) => x * k\nsay sq(5)\nsay sq(5, 3)\n",
+        "def sumVar(a, ...rest) { let t = a\nfor r in rest { t += r }\nreturn t }\nsay sumVar(1, 2, 3, 4)\n",
+        "struct Vec { x, y\n def normSq() { return this.x * this.x + this.y * this.y } }\n"
+        "let v = Vec(3, 4)\nv.x += 1\nsay \"${v.x},${v.y}:${v.normSq()}\"\n",
+        "try { throw \"err\" } catch e { say e }\n"
+        "try { let z = 1 / 0 } catch e { say e[\"type\"] }\n",
+        "import \"std/math\" as m\nimport \"std/collections\" as c\n"
+        "say m.round(3.6)\nsay c.map([1, 2, 3], fn(x) => x + 1)\n",
+    };
+
+    for (size_t i = 0; i < programs.size(); ++i) {
+        std::string treeOut = runCode(programs[i]);
+        std::string vmOut = runVmCode(programs[i]);
+        require(treeOut == vmOut,
+                "Parity mismatch on program #" + std::to_string(i) +
+                "\nTree:\n" + treeOut + "\nVM:\n" + vmOut);
+    }
+}
+
+TEST_CASE(dragon17_vm_gc_reclamation_and_stress) {
+    std::string code =
+        "def makeGarbage(n) {\n"
+        "    let i = 0\n"
+        "    let last = 0\n"
+        "    while i < n {\n"
+        "        let f = fn(x) => x + i\n"
+        "        last = f(1)\n"
+        "        i += 1\n"
+        "    }\n"
+        "    return last\n"
+        "}\n"
+        "say makeGarbage(4000)\n";
+
+    auto prog = parse(tokenize(code, "<gc>"));
+    BytecodeCompiler compiler;
+    auto mod = compiler.compile(prog, "<gc>");
+    DragonVM vm;
+    StdoutCapture cap;
+    vm.execute(mod);
+    require(cap.str() == "4000\n", "GC stress output mismatch: " + cap.str());
+    auto st = vm.gcStats();
+    require(st.totalCollections > 0 && st.totalReclaimedObjects > 0, "GC did not reclaim objects");
 }
 
 } // namespace
