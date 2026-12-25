@@ -31,7 +31,9 @@ void printHelp() {
               << "      --dump-tokens <file>  Print token stream for <file>\n"
               << "      --dump-ast <file>     Print AST for <file>\n"
               << "      --max-depth <n>  Set maximum parser & call depth (default: 256)\n"
-              << "      --max-steps <n>  Set execution step budget (default: 10000000, 0 = unlimited)\n";
+              << "      --max-steps <n>  Set execution step budget (default: 10000000, 0 = unlimited)\n"
+              << "      --sandbox-root <dir>  Restrict module imports and fs access to <dir>\n"
+              << "      --module-path <dir>   Add module search directory\n";
 }
 
 bool readFileChecked(const std::string& path, std::string& outContent, std::string& outErr) {
@@ -296,6 +298,22 @@ int main(int argc, char* argv[]) {
                 std::cerr << "Invalid value for --max-steps (must be non-negative integer)\n";
                 return 1;
             }
+            continue;
+        }
+        if (arg == "--sandbox-root") {
+            if (i + 1 >= argc) {
+                std::cerr << "Expected directory after --sandbox-root\n";
+                return 1;
+            }
+            runtimeConfig.sandboxRoot = argv[++i];
+            continue;
+        }
+        if (arg == "--module-path") {
+            if (i + 1 >= argc) {
+                std::cerr << "Expected directory after --module-path\n";
+                return 1;
+            }
+            runtimeConfig.modulePaths.push_back(argv[++i]);
             continue;
         }
         if (!arg.empty() && arg[0] == '-') {

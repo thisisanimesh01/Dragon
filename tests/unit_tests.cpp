@@ -6,6 +6,8 @@
 #include "semantic.h"
 
 #include <cassert>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
@@ -520,6 +522,76 @@ TEST_CASE(dragon13_structs_methods_interpolation_unicode) {
     );
     require(out == "Point(4, 6) normSq=52\n5\n🐉\n🐉!\n",
             "structs/interp/unicode failed: " + out);
+}
+
+// -------------------- I. DRAGON-14 & DRAGON-18 MODULES & STDLIB --------------------
+
+TEST_CASE(dragon14_18_stdlib_modules) {
+    std::string out = runCode(
+        "import \"std/math\" as m\n"
+        "import \"std/strings\" as s\n"
+        "import \"std/collections\" as c\n"
+        "import \"std/json\" as json\n"
+        "import \"std/path\" as p\n"
+        "import \"std/random\" as rng\n"
+        "import \"std/testing\" as t\n"
+        "t.assert_eq(m.round(3.6), 4)\n"
+        "t.assert_true(s.starts_with(\"dragon\", \"dra\"))\n"
+        "say s.replace(\"foo bar foo\", \"foo\", \"baz\")\n"
+        "let sq = c.map([1, 2, 3], fn(x) => x * x)\n"
+        "say c.reduce(sq, fn(a, b) => a + b, 0)\n"
+        "let obj = json.parse(\"{\\\"k\\\": [1, true, \\\"hi\\\"]}\")\n"
+        "say obj[\"k\"][2]\n"
+        "say json.stringify({\"a\": 1})\n"
+        "say p.basename(\"/tmp/demo/app.drn\")\n"
+        "rng.seed(42)\n"
+        "let r1 = rng.rand_int(1, 100)\n"
+        "rng.seed(42)\n"
+        "t.assert_eq(rng.rand_int(1, 100), r1)\n"
+    );
+    require(out == "baz bar baz\n14\nhi\n{\"a\":1}\napp.drn\n", "stdlib modules failed: " + out);
+}
+
+TEST_CASE(dragon14_local_modules_cycles_and_sandbox) {
+    namespace fs = std::filesystem;
+    fs::path tmpDir = fs::temp_directory_path() / "dragon_mod_test";
+    fs::create_directories(tmpDir);
+
+    {
+        std::ofstream f1(tmpDir / "math_ext.drn");
+        f1 << "export const FACTOR = 10\n"
+              "export def scale(x) { return x * FACTOR }\n";
+        std::ofstream f2(tmpDir / "cyc_a.drn");
+        f2 << "import \"./cyc_b.drn\"\n";
+        std::ofstream f3(tmpDir / "cyc_b.drn");
+        f3 << "import \"./cyc_a.drn\"\n";
+    }
+
+    RuntimeConfig cfg;
+    cfg.sandboxRoot = tmpDir.string();
+    cfg.modulePaths.push_back(tmpDir.string());
+
+    std::string mainCode =
+        "import \"math_ext\" as me\n"
+        "import \"math_ext\" as me2\n"
+        "say me.scale(5)\n"
+        "say me2.FACTOR\n";
+    std::string out = runCode(mainCode, cfg);
+    require(out == "50\n10\n", "local module failed: " + out);
+
+    requireThrows<DragonError>([&]() {
+        runCode("import \"cyc_a\"", cfg);
+    }, "circular module import");
+
+    requireThrows<DragonError>([&]() {
+        runCode("import \"../etc/passwd\"", cfg);
+    }, "path traversal outside sandbox");
+
+    requireThrows<DragonError>([&]() {
+        runCode("import \"https://example.com/evil.drn\"", cfg);
+    }, "remote import rejected");
+
+    fs::remove_all(tmpDir);
 }
 
 } // namespace

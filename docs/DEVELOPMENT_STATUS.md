@@ -12,11 +12,11 @@
 | DRAGON-11 | Runtime Correctness & Hardening | DONE | Mixed int64/double ordering, iterative `toString()`, DAG `equals()`, UTF-8 validation |
 | DRAGON-12 | Complete Language Specification | DONE | Formal v0.2.0 EBNF & semantics in `docs/LANGUAGE_SPEC.md` |
 | DRAGON-13 | Advanced Language Features | DONE | `const`, compound ops, maps, `fn` lambdas, defaults/variadics, `in`, slicing, `try/catch/finally/throw`, `struct`, interpolation, UTF-8 |
-| DRAGON-14 | Module & Import System | IN PROGRESS | Local modules, exports, aliases, cycle/containment checks |
-| DRAGON-15 | Bytecode Compiler & IR | PENDING | Opcodes, constant pool, closures, disassembler, serialized `.drnc` |
+| DRAGON-14 | Module & Import System | DONE | Local modules, exports, aliases, caching, cycle & sandbox containment |
+| DRAGON-15 | Bytecode Compiler & IR | IN PROGRESS | Opcodes, constant pool, closures, disassembler, serialized `.drnc` |
 | DRAGON-16 | Bytecode Virtual Machine | PENDING | Stack VM, differential parity with tree-walk |
 | DRAGON-17 | Memory Management & GC | PENDING | Tracing / cycle-safe collector, roots, stats |
-| DRAGON-18 | Professional Standard Library | PENDING | Modular stdlib (`math`, `strings`, `collections`, `json`, `path`, `fs`, `datetime`, `random`, `testing`) |
+| DRAGON-18 | Professional Standard Library | DONE | `std/math`, `std/strings`, `std/collections`, `std/json`, `std/path`, `std/fs`, `std/datetime`, `std/random`, `std/testing`, `std/io` |
 | DRAGON-19 | Package & Project Manager | PENDING | `dragon.toml`, lockfile, `init/run/test/add/remove/install/list/build` |
 | DRAGON-20 | Source-Level Debugger | PENDING | Breakpoints, step in/over/out, stack & var inspection |
 | DRAGON-21 | Profiler & Observability | PENDING | Opt-in call counts, timing, allocations, GC, JSON export |

@@ -184,9 +184,10 @@ private:
 };
 
 Interpreter::Interpreter(RuntimeConfig config)
-    : config_(config),
+    : config_(std::move(config)),
       globals_(std::make_shared<Environment>()),
-      env_(globals_) {
+      env_(globals_),
+      moduleLoader_(config_.sandboxRoot, config_.modulePaths) {
     allEnvs_.push_back(globals_);
     registerStdlib(globals_);
 }
@@ -305,6 +306,22 @@ void Interpreter::execute(const Program& program, bool allowGlobalRedefine) {
     }
     if (allEnvs_.size() >= nextPruneSize_ && callStack_.empty()) {
         collectUnreachableCycles();
+    }
+}
+
+void Interpreter::executeModule(const Program& program, const ModulePtr& mod) {
+    auto modEnv = createEnv(globals_);
+    EnvGuard envGuard(env_, modEnv);
+    ModulePtr prevMod = currentModule_;
+    currentModule_ = mod;
+    try {
+        for (const auto& stmt : program.statements) {
+            executeStmt(stmt.get(), false);
+        }
+        currentModule_ = prevMod;
+    } catch (...) {
+        currentModule_ = prevMod;
+        throw;
     }
 }
 
@@ -501,8 +518,20 @@ void Interpreter::executeStmt(const Stmt* stmt, bool allowRedefine) {
             throw;
         }
         runFinally();
-    } else if (dynamic_cast<const ImportStmt*>(stmt) || dynamic_cast<const ExportStmt*>(stmt)) {
-        runtimeError(stmt->span, "Module import/export is handled by the module loader");
+    } else if (auto* impStmt = dynamic_cast<const ImportStmt*>(stmt)) {
+        ModulePtr mod = moduleLoader_.loadModule(*this, impStmt->path, impStmt->span.filename, impStmt->span);
+        std::string bindName = impStmt->alias.empty()
+                                   ? ModuleLoader::defaultAliasFor(impStmt->path)
+                                   : impStmt->alias;
+        env_->define(bindName, Value(mod), allowRedefine, impStmt->span, true);
+    } else if (auto* expStmt = dynamic_cast<const ExportStmt*>(stmt)) {
+        if (expStmt->decl) {
+            executeStmt(expStmt->decl.get(), allowRedefine);
+        }
+        Value exportedVal = env_->get(expStmt->symbolName, expStmt->span);
+        if (currentModule_) {
+            currentModule_->exports[expStmt->symbolName] = exportedVal;
+        }
     }
 }
 

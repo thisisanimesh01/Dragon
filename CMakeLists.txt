@@ -17,6 +17,8 @@ add_library(dragon_core STATIC
     src/value.cpp
     src/environment.cpp
     src/builtins.cpp
+    src/module_loader.cpp
+    src/stdlib_modules.cpp
     src/interpreter.cpp
 )
 
