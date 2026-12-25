@@ -1,5 +1,6 @@
 #include "bytecode.h"
 
+#include <cstring>
 #include <iomanip>
 #include <sstream>
 
