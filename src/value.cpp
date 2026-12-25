@@ -1,6 +1,7 @@
 #include "value.h"
 
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <sstream>
 #include <unordered_set>
@@ -29,43 +30,13 @@ int compareIntAndDouble(int64_t i, double d, bool& unordered) {
     return (i <= flInt) ? -1 : 1;
 }
 
-void toStringHelper(const Value& v,
-                    std::ostringstream& oss,
-                    std::unordered_set<const std::vector<Value>*>& visiting) {
-    if (v.isNull()) {
-        oss << "null";
-    } else if (v.isInt()) {
-        oss << v.asInt();
-    } else if (v.isFloat()) {
-        oss << v.asFloat();
-    } else if (v.isBool()) {
-        oss << (v.asBool() ? "true" : "false");
-    } else if (v.isString()) {
-        oss << v.asString();
-    } else if (v.isList()) {
-        const auto* ptr = v.asList().get();
-        if (!visiting.insert(ptr).second) {
-            oss << "[...]";
-            return;
-        }
-        oss << "[";
-        const auto& elems = *ptr;
-        for (size_t i = 0; i < elems.size(); ++i) {
-            if (i > 0) oss << ", ";
-            if (elems[i].isString()) {
-                oss << "\"" << elems[i].asString() << "\"";
-            } else {
-                toStringHelper(elems[i], oss, visiting);
-            }
-        }
-        oss << "]";
-        visiting.erase(ptr);
-    } else if (v.isCallable()) {
-        oss << "<fn " << v.asCallable()->name() << ">";
-    } else {
-        oss << "<unknown>";
+struct PairHash {
+    size_t operator()(const std::pair<const void*, const void*>& p) const noexcept {
+        auto h1 = std::hash<const void*>{}(p.first);
+        auto h2 = std::hash<const void*>{}(p.second);
+        return h1 ^ (h2 + 0x9e3779b97f4a7c15ULL + (h1 << 6) + (h1 >> 2));
     }
-}
+};
 
 } // namespace
 
@@ -134,9 +105,59 @@ std::string Value::typeName() const {
 }
 
 std::string Value::toString() const {
+    if (isNull()) return "null";
+    if (isInt()) return std::to_string(asInt());
+    if (isFloat()) {
+        std::ostringstream oss;
+        oss << asFloat();
+        return oss.str();
+    }
+    if (isBool()) return asBool() ? "true" : "false";
+    if (isString()) return asString();
+    if (isCallable()) return "<fn " + asCallable()->name() + ">";
+
+    // Iterative list formatting with cycle detection (safe for arbitrarily deep lists)
+    struct Frame {
+        const std::vector<Value>* list;
+        size_t index;
+    };
     std::ostringstream oss;
+    std::vector<Frame> stack;
     std::unordered_set<const std::vector<Value>*> visiting;
-    toStringHelper(*this, oss, visiting);
+
+    const auto* root = asList().get();
+    visiting.insert(root);
+    oss << "[";
+    stack.push_back(Frame{root, 0});
+
+    while (!stack.empty()) {
+        Frame& top = stack.back();
+        if (top.index >= top.list->size()) {
+            oss << "]";
+            visiting.erase(top.list);
+            stack.pop_back();
+            continue;
+        }
+
+        if (top.index > 0) {
+            oss << ", ";
+        }
+        const Value& elem = (*top.list)[top.index++];
+        if (elem.isString()) {
+            oss << "\"" << elem.asString() << "\"";
+        } else if (elem.isList()) {
+            const auto* child = elem.asList().get();
+            if (!visiting.insert(child).second) {
+                oss << "[...]";
+            } else {
+                oss << "[";
+                stack.push_back(Frame{child, 0});
+            }
+        } else {
+            oss << elem.toString();
+        }
+    }
+
     return oss.str();
 }
 
@@ -152,6 +173,7 @@ bool Value::isTruthy() const {
 
 bool Value::equals(const Value& other) const {
     std::vector<std::pair<const Value*, const Value*>> stack;
+    std::unordered_set<std::pair<const void*, const void*>, PairHash> visitedPairs;
     stack.emplace_back(this, &other);
 
     while (!stack.empty()) {
@@ -175,6 +197,11 @@ bool Value::equals(const Value& other) const {
             continue;
         }
         if (a->isList() && b->isList()) {
+            const void* pa = a->asList().get();
+            const void* pb = b->asList().get();
+            if (pa == pb) continue;
+            if (!visitedPairs.emplace(pa, pb).second) continue;
+
             const auto& va = *a->asList();
             const auto& vb = *b->asList();
             if (va.size() != vb.size()) return false;

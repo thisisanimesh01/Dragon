@@ -267,6 +267,50 @@ Token Lexer::scanString() {
 }
 
 std::vector<Token> Lexer::tokenize() {
+    // Validate UTF-8 across the entire source input upfront
+    for (size_t i = 0; i < source_.size();) {
+        unsigned char b0 = static_cast<unsigned char>(source_[i]);
+        size_t len = 1;
+        uint32_t cp = b0;
+        if (b0 <= 0x7F) {
+            len = 1;
+        } else if ((b0 & 0xE0) == 0xC0) {
+            len = 2;
+            cp = b0 & 0x1F;
+        } else if ((b0 & 0xF0) == 0xE0) {
+            len = 3;
+            cp = b0 & 0x0F;
+        } else if ((b0 & 0xF8) == 0xF0) {
+            len = 4;
+            cp = b0 & 0x07;
+        } else {
+            throw DragonError(ErrorCategory::Lexical,
+                              SourceSpan{filename_, 1, 1, i, i + 1},
+                              "Invalid UTF-8 leading byte");
+        }
+        if (i + len > source_.size()) {
+            throw DragonError(ErrorCategory::Lexical,
+                              SourceSpan{filename_, 1, 1, i, source_.size()},
+                              "Truncated UTF-8 sequence");
+        }
+        for (size_t k = 1; k < len; ++k) {
+            unsigned char bk = static_cast<unsigned char>(source_[i + k]);
+            if ((bk & 0xC0) != 0x80) {
+                throw DragonError(ErrorCategory::Lexical,
+                                  SourceSpan{filename_, 1, 1, i, i + k + 1},
+                                  "Invalid UTF-8 continuation byte");
+            }
+            cp = (cp << 6) | (bk & 0x3F);
+        }
+        if ((len == 2 && cp < 0x80) || (len == 3 && cp < 0x800) || (len == 4 && cp < 0x10000) ||
+            (cp >= 0xD800 && cp <= 0xDFFF) || cp > 0x10FFFF) {
+            throw DragonError(ErrorCategory::Lexical,
+                              SourceSpan{filename_, 1, 1, i, i + len},
+                              "Invalid UTF-8 codepoint (overlong, surrogate, or out of range)");
+        }
+        i += len;
+    }
+
     std::vector<Token> tokens;
 
     while (!isAtEnd()) {

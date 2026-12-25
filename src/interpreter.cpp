@@ -482,6 +482,15 @@ Value Interpreter::evalBinary(const BinaryExpr* expr) {
     }
 
     if (left.isNumber() && right.isNumber()) {
+        if (op == "<" || op == "<=" || op == ">" || op == ">=") {
+            bool unordered = false;
+            int cmp = compareNumbers(left, right, unordered);
+            if (unordered) return Value(false);
+            if (op == "<") return Value(cmp < 0);
+            if (op == "<=") return Value(cmp <= 0);
+            if (op == ">") return Value(cmp > 0);
+            return Value(cmp >= 0);
+        }
         double a = left.toDouble();
         double b = right.toDouble();
         if (op == "+") return Value(a + b);
@@ -494,10 +503,6 @@ Value Interpreter::evalBinary(const BinaryExpr* expr) {
         if (op == "%") {
             runtimeError(expr->span, "Modulo '%' requires integer operands");
         }
-        if (op == "<") return Value(a < b);
-        if (op == "<=") return Value(a <= b);
-        if (op == ">") return Value(a > b);
-        if (op == ">=") return Value(a >= b);
     }
 
     runtimeError(expr->span,

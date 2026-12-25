@@ -1,0 +1,34 @@
+# Dragon Development Status
+
+- **Branch**: `engineering/dragon-advanced-runtime-ecosystem`
+- **Baseline Commit**: `ca26ba2d88d132a921c403732441b460910da10a` (`main`, merge of PR #3)
+- **Master Issue**: [#4](https://github.com/thisisanimesh01/Dragon/issues/4)
+
+## Workstream Status
+
+| Workstream | Title | Status | Notes / Evidence |
+|---|---|---|---|
+| Preflight | GitHub & Repository Preflight | DONE | Synced `main` at `ca26ba2`, created #4 and branch |
+| DRAGON-11 | Runtime Correctness & Hardening | DONE | Mixed int64/double ordering, iterative `toString()`, DAG `equals()`, UTF-8 validation |
+| DRAGON-12 | Complete Language Specification | IN PROGRESS | Formal EBNF & conformance spec |
+| DRAGON-13 | Advanced Language Features | PENDING | Maps, `const`, lambdas, defaults/variadics, `try/catch`, structs, interpolation |
+| DRAGON-14 | Module & Import System | PENDING | Local modules, exports, aliases, cycle/containment checks |
+| DRAGON-15 | Bytecode Compiler & IR | PENDING | Opcodes, constant pool, closures, disassembler, serialized `.drnc` |
+| DRAGON-16 | Bytecode Virtual Machine | PENDING | Stack VM, differential parity with tree-walk |
+| DRAGON-17 | Memory Management & GC | PENDING | Tracing / cycle-safe collector, roots, stats |
+| DRAGON-18 | Professional Standard Library | PENDING | Modular stdlib (`math`, `strings`, `collections`, `json`, `path`, `fs`, `datetime`, `random`, `testing`) |
+| DRAGON-19 | Package & Project Manager | PENDING | `dragon.toml`, lockfile, `init/run/test/add/remove/install/list/build` |
+| DRAGON-20 | Source-Level Debugger | PENDING | Breakpoints, step in/over/out, stack & var inspection |
+| DRAGON-21 | Profiler & Observability | PENDING | Opt-in call counts, timing, allocations, GC, JSON export |
+| DRAGON-22 | Formatter & Linter | PENDING | `dragon fmt`, `dragon fmt --check`, `dragon lint` |
+| DRAGON-23 | Language Server (LSP) | PENDING | JSON-RPC LSP server + protocol tests |
+| DRAGON-24 | VS Code Extension | PENDING | Syntax, snippets, commands, LSP client |
+| DRAGON-25 | Performance Engineering | PENDING | Tree-walk vs VM vs Python/Lua benchmarks |
+| DRAGON-26 | Comprehensive Testing & Fuzzing | PENDING | Unit, integration, differential, conformance, fuzzing |
+| DRAGON-27 | Security & Reliability Audit | PENDING | Threat model, ASan/UBSan/LSan, fuzz smoke |
+| DRAGON-28 | Build System & Platform Support | PENDING | CMake install/uninstall, coverage, multi-OS |
+| DRAGON-29 | GitHub Actions & Automation | PENDING | Multi-platform CI, fuzz, fmt, docs |
+| DRAGON-30 | Professional Documentation | PENDING | README, guides, CHANGELOG, CONTRIBUTING, SECURITY, GitHub Pages |
+| DRAGON-31 | Real-World Demonstrations | PENDING | End-to-end demo projects & script |
+| DRAGON-32 | Resume & Interview Readiness | PENDING | Evidence-backed bullets & Q&A |
+| DRAGON-33 | Final Independent Release Audit | PENDING | Subsystem maturity classification & GO/NO-GO |

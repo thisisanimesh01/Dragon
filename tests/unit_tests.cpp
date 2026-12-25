@@ -373,6 +373,40 @@ TEST_CASE(regression_large_int64_min_max_equality_and_range) {
             "large int64 comparison/range failed: " + out);
 }
 
+TEST_CASE(regression_dragon11_mixed_ordering_deep_list_dag_utf8) {
+    std::string out = runCode(
+        "say 9007199254740993 > 9007199254740992.0\n"
+        "say 9007199254740993 < 9007199254740992.0\n"
+        "say 9007199254740993 <= 9007199254740992.0\n"
+        "say 9007199254740993 >= 9007199254740992.0\n"
+        "let a = [1]\n"
+        "let b = [1]\n"
+        "let i = 0\n"
+        "while i < 30 {\n"
+        "    a = [a, a]\n"
+        "    b = [b, b]\n"
+        "    i = i + 1\n"
+        "}\n"
+        "say a == b\n"
+        "let d = [1]\n"
+        "let j = 0\n"
+        "while j < 1500 {\n"
+        "    d = [d]\n"
+        "    j = j + 1\n"
+        "}\n"
+        "say len(str(d)) > 1000\n"
+    );
+    require(out == "true\nfalse\nfalse\ntrue\ntrue\ntrue\n", "DRAGON-11 hardening failed: " + out);
+
+    // Invalid UTF-8 rejected by lexer
+    requireThrows<DragonError>([]() {
+        tokenize(std::string("let x = \"\xFF\xFE\""), "bad_utf8.drn");
+    }, "invalid UTF-8");
+    requireThrows<DragonError>([]() {
+        tokenize(std::string("let x = \"\xC0\xAF\""), "overlong_utf8.drn");
+    }, "overlong UTF-8");
+}
+
 } // namespace
 
 int main() {
