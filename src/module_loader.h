@@ -27,6 +27,7 @@ public:
     void addSearchPath(const std::string& path);
     const std::string& sandboxRoot() const { return sandboxRoot_; }
     bool isPathAllowed(const std::string& canonicalPath) const;
+    const std::unordered_map<std::string, ModulePtr>& cache() const { return cache_; }
 
     static std::string defaultAliasFor(const std::string& importPath);
 

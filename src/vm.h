@@ -43,9 +43,12 @@ public:
 };
 
 struct VmFrame {
+    enum class PendingExitType { NONE, RETURN, THROW };
     GcClosure* closure = nullptr;
     size_t ip = 0;
     size_t baseSlot = 0;
+    PendingExitType pendingType = PendingExitType::NONE;
+    Value pendingValue;
 };
 
 struct VmTryHandler {
@@ -88,6 +91,7 @@ private:
     std::vector<GcUpvalue*> openUpvalues_;
     std::vector<VmTryHandler> tryStack_;
     std::vector<CallablePtr> activeCallables_;
+    std::vector<std::vector<Value>> nativeArgRoots_;
 
     size_t steps_ = 0;
     size_t peakStack_ = 0;

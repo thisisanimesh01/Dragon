@@ -21,6 +21,7 @@ private:
     struct LoopContext {
         size_t continueTarget = 0;
         int scopeDepth = 0;
+        size_t tryDepth = 0;
         std::vector<size_t> breakJumps;
     };
 
@@ -30,6 +31,7 @@ private:
         std::vector<Local> locals;
         std::vector<UpvalueDesc> upvalues;
         std::vector<LoopContext> loops;
+        std::vector<const BlockStmt*> activeFinallyBlocks;
     };
 
     BytecodeModule module_;

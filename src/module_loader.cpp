@@ -138,14 +138,23 @@ ModulePtr ModuleLoader::loadModule(Interpreter& interpreter,
                           "Circular module import detected: " + canonPath);
     }
 
-    std::ifstream file(canonPath, std::ios::binary);
+    std::ifstream file(canonPath, std::ios::binary | std::ios::ate);
     if (!file.is_open()) {
         throw DragonError(ErrorCategory::Runtime, span,
                           "Could not open module: " + canonPath);
     }
-    std::ostringstream ss;
-    ss << file.rdbuf();
-    std::string source = ss.str();
+    std::streamsize sz = file.tellg();
+    constexpr size_t kMaxModuleBytes = 16ULL * 1024ULL * 1024ULL;
+    if (sz < 0 || static_cast<size_t>(sz) > kMaxModuleBytes) {
+        throw DragonError(ErrorCategory::Runtime, span,
+                          "Imported module exceeds maximum 16 MiB size limit: " + canonPath);
+    }
+    file.seekg(0, std::ios::beg);
+    std::string source(static_cast<size_t>(sz), '\0');
+    if (sz > 0 && !file.read(&source[0], sz)) {
+        throw DragonError(ErrorCategory::Runtime, span,
+                          "Failed to read module: " + canonPath);
+    }
 
     loadingStack_.push_back(canonPath);
     struct StackPopGuard {

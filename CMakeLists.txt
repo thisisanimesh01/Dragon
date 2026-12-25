@@ -6,6 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(DRAGON_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+option(DRAGON_ENABLE_COVERAGE "Enable code coverage instrumentation" OFF)
 option(DRAGON_BUILD_TESTS "Build Dragon unit and integration tests" ON)
 
 add_library(dragon_core STATIC
@@ -40,6 +41,16 @@ endif()
 if(DRAGON_ENABLE_SANITIZERS AND NOT MSVC)
     target_compile_options(dragon_core PUBLIC -fsanitize=address,undefined -fno-omit-frame-pointer)
     target_link_options(dragon_core PUBLIC -fsanitize=address,undefined)
+endif()
+
+if(DRAGON_ENABLE_COVERAGE AND NOT MSVC)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        target_compile_options(dragon_core PUBLIC -fprofile-instr-generate -fcoverage-mapping)
+        target_link_options(dragon_core PUBLIC -fprofile-instr-generate -fcoverage-mapping)
+    else()
+        target_compile_options(dragon_core PUBLIC --coverage)
+        target_link_options(dragon_core PUBLIC --coverage)
+    endif()
 endif()
 
 add_executable(dragon src/main.cpp)

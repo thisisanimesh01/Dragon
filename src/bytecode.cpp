@@ -97,6 +97,7 @@ public:
     }
 
     size_t pos() const { return pos_; }
+    size_t remaining() const { return data_.size() - pos_; }
 
 private:
     const std::vector<uint8_t>& data_;
@@ -255,6 +256,7 @@ std::string disassembleModule(const BytecodeModule& mod) {
                 }
                 case OpCode::OP_POP_TRY: out << "OP_POP_TRY\n"; break;
                 case OpCode::OP_THROW: out << "OP_THROW\n"; break;
+                case OpCode::OP_END_FINALLY: out << "OP_END_FINALLY\n"; break;
                 case OpCode::OP_SAY: out << "OP_SAY\n"; break;
                 case OpCode::OP_INTERP: u16Inst("OP_INTERP"); break;
                 case OpCode::OP_IMPORT: {
@@ -337,6 +339,180 @@ std::vector<uint8_t> serializeBytecode(const BytecodeModule& mod) {
     uint64_t hash = fnv1a64(out.data(), out.size());
     writeU64(out, hash);
     return out;
+}
+
+void verifyBytecodeModule(const BytecodeModule& mod, const std::string& filename) {
+    auto fail = [&](size_t line, const std::string& msg) -> void {
+        throw DragonError(ErrorCategory::Runtime, SourceSpan{filename, line, 1, 0, 0},
+                          "Bytecode verification failed: " + msg);
+    };
+
+    if (mod.protos.empty() || mod.protos.size() > 65535) {
+        fail(1, "Invalid function prototype count");
+    }
+    if (mod.structs.size() > 65535) {
+        fail(1, "Invalid struct prototype count");
+    }
+    for (const auto& st : mod.structs) {
+        for (const auto& m : st.methods) {
+            if (m.second >= mod.protos.size()) {
+                fail(1, "Struct method prototype index out of bounds");
+            }
+        }
+    }
+
+    for (size_t pIdx = 0; pIdx < mod.protos.size(); ++pIdx) {
+        const auto& proto = mod.protos[pIdx];
+        if (proto.chunk.code.size() > 16ULL * 1024ULL * 1024ULL) {
+            fail(1, "Function bytecode exceeds 16 MiB limit");
+        }
+        if (proto.chunk.constants.size() > 65535) {
+            fail(1, "Constant pool exceeds 65535 entries");
+        }
+        for (uint16_t dp : proto.defaultProtos) {
+            if (dp != 0xFFFF && dp >= mod.protos.size()) {
+                fail(1, "Default parameter prototype index out of bounds");
+            }
+        }
+        if (proto.upvalues.size() != proto.upvalueCount) {
+            fail(1, "Upvalue count mismatch in prototype");
+        }
+        for (const auto& uv : proto.upvalues) {
+            if (!uv.isLocal && pIdx == 0) {
+                fail(1, "Main prototype cannot capture non-local upvalues");
+            }
+        }
+
+        const auto& code = proto.chunk.code;
+        const auto& consts = proto.chunk.constants;
+        std::vector<bool> isBoundary(code.size(), false);
+        std::vector<size_t> jumpTargets;
+
+        auto needConstStr = [&](uint16_t idx, size_t line) {
+            if (idx >= consts.size()) fail(line, "Constant index out of bounds");
+            if (!consts[idx].isString()) fail(line, "Expected string constant");
+        };
+
+        for (size_t ip = 0; ip < code.size();) {
+            isBoundary[ip] = true;
+            size_t line = ip < proto.chunk.spans.size() ? proto.chunk.spans[ip].line : 1;
+            uint8_t rawOp = code[ip++];
+            if (rawOp > static_cast<uint8_t>(OpCode::OP_EXPORT)) {
+                fail(line, "Invalid opcode " + std::to_string(rawOp));
+            }
+            OpCode op = static_cast<OpCode>(rawOp);
+
+            auto needBytes = [&](size_t n) {
+                if (ip + n > code.size()) fail(line, "Truncated instruction operand");
+            };
+            auto getU16 = [&]() -> uint16_t {
+                needBytes(2);
+                uint16_t v = static_cast<uint16_t>(code[ip]) |
+                             (static_cast<uint16_t>(code[ip + 1]) << 8);
+                ip += 2;
+                return v;
+            };
+
+            switch (op) {
+                case OpCode::OP_CONSTANT: {
+                    uint16_t idx = getU16();
+                    if (idx >= consts.size()) fail(line, "Constant index out of bounds");
+                    break;
+                }
+                case OpCode::OP_DEFINE_GLOBAL: {
+                    uint16_t idx = getU16();
+                    needConstStr(idx, line);
+                    needBytes(1);
+                    ip++;
+                    break;
+                }
+                case OpCode::OP_GET_GLOBAL:
+                case OpCode::OP_SET_GLOBAL:
+                case OpCode::OP_GET_MEMBER:
+                case OpCode::OP_SET_MEMBER:
+                case OpCode::OP_EXPORT:
+                    needConstStr(getU16(), line);
+                    break;
+                case OpCode::OP_GET_UPVALUE:
+                case OpCode::OP_SET_UPVALUE: {
+                    uint16_t uvIdx = getU16();
+                    if (uvIdx >= proto.upvalueCount) fail(line, "Upvalue index out of bounds");
+                    break;
+                }
+                case OpCode::OP_GET_LOCAL:
+                case OpCode::OP_SET_LOCAL:
+                case OpCode::OP_BUILD_LIST:
+                case OpCode::OP_BUILD_MAP:
+                case OpCode::OP_INTERP:
+                    (void)getU16();
+                    break;
+                case OpCode::OP_JUMP:
+                case OpCode::OP_JUMP_IF_FALSE:
+                case OpCode::OP_JUMP_IF_FALSE_KEEP:
+                case OpCode::OP_JUMP_IF_TRUE_KEEP: {
+                    uint16_t off = getU16();
+                    size_t target = ip + off;
+                    if (target >= code.size()) fail(line, "Forward jump target out of bounds");
+                    jumpTargets.push_back(target);
+                    break;
+                }
+                case OpCode::OP_LOOP: {
+                    uint16_t off = getU16();
+                    if (off > ip) fail(line, "Backward loop offset underflows code");
+                    jumpTargets.push_back(ip - off);
+                    break;
+                }
+                case OpCode::OP_CLOSURE: {
+                    uint16_t pidx = getU16();
+                    if (pidx >= mod.protos.size()) fail(line, "Closure prototype index out of bounds");
+                    size_t uvCount = mod.protos[pidx].upvalueCount;
+                    needBytes(uvCount * 3);
+                    for (size_t u = 0; u < uvCount; ++u) {
+                        uint8_t isLoc = code[ip++];
+                        if (isLoc > 1) fail(line, "Invalid upvalue locality flag");
+                        ip += 2;
+                    }
+                    break;
+                }
+                case OpCode::OP_CALL:
+                case OpCode::OP_SLICE:
+                    needBytes(1);
+                    ip++;
+                    break;
+                case OpCode::OP_STRUCT: {
+                    uint16_t sidx = getU16();
+                    if (sidx >= mod.structs.size()) fail(line, "Struct index out of bounds");
+                    break;
+                }
+                case OpCode::OP_PUSH_TRY: {
+                    uint16_t cIp = getU16();
+                    uint16_t fIp = getU16();
+                    if (cIp != 0xFFFF) {
+                        if (cIp >= code.size()) fail(line, "Catch handler target out of bounds");
+                        jumpTargets.push_back(cIp);
+                    }
+                    if (fIp != 0xFFFF) {
+                        if (fIp >= code.size()) fail(line, "Finally handler target out of bounds");
+                        jumpTargets.push_back(fIp);
+                    }
+                    break;
+                }
+                case OpCode::OP_IMPORT: {
+                    needConstStr(getU16(), line);
+                    needConstStr(getU16(), line);
+                    break;
+                }
+                default:
+                    break;
+            }
+        }
+
+        for (size_t t : jumpTargets) {
+            if (t >= isBoundary.size() || !isBoundary[t]) {
+                fail(1, "Jump or handler target does not land on an instruction boundary");
+            }
+        }
+    }
 }
 
 BytecodeModule deserializeBytecode(const std::vector<uint8_t>& bytes, const std::string& filename) {
@@ -427,6 +603,10 @@ BytecodeModule deserializeBytecode(const std::vector<uint8_t>& bytes, const std:
         }
 
         uint32_t codeLen = rd.readU32();
+        if (codeLen > rd.remaining() || codeLen > 16ULL * 1024ULL * 1024ULL) {
+            throw DragonError(ErrorCategory::Runtime, SourceSpan{filename, 1, 1, 0, 0},
+                              "Invalid .drnc code length");
+        }
         fp.chunk.code.resize(codeLen);
         for (uint32_t i = 0; i < codeLen; ++i) fp.chunk.code[i] = rd.readU8();
         fp.chunk.spans.resize(codeLen);
@@ -437,6 +617,12 @@ BytecodeModule deserializeBytecode(const std::vector<uint8_t>& bytes, const std:
         mod.protos.push_back(std::move(fp));
     }
 
+    if (rd.remaining() != 0) {
+        throw DragonError(ErrorCategory::Runtime, SourceSpan{filename, 1, 1, 0, 0},
+                          "Unexpected trailing data in .drnc file");
+    }
+
+    verifyBytecodeModule(mod, filename);
     return mod;
 }
 

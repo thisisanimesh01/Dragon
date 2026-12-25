@@ -65,6 +65,7 @@ enum class OpCode : uint8_t {
     OP_PUSH_TRY,
     OP_POP_TRY,
     OP_THROW,
+    OP_END_FINALLY,
 
     OP_SAY,
     OP_INTERP,
@@ -110,6 +111,9 @@ struct BytecodeModule {
 };
 
 std::string disassembleModule(const BytecodeModule& mod);
+
+// Comprehensive static bytecode verifier (never execute unverified bytecode)
+void verifyBytecodeModule(const BytecodeModule& mod, const std::string& filename = "<bytecode>");
 
 // Versioned .drnc binary serialization & validation
 std::vector<uint8_t> serializeBytecode(const BytecodeModule& mod);

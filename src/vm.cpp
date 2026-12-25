@@ -112,6 +112,9 @@ Value DragonVM::pop() {
 }
 
 const Value& DragonVM::peek(size_t dist) const {
+    if (dist >= stack_.size()) {
+        throw DragonError(ErrorCategory::Runtime, SourceSpan{}, "VM operand stack underflow");
+    }
     return stack_[stack_.size() - 1 - dist];
 }
 
@@ -142,44 +145,94 @@ void DragonVM::closeUpvalues(size_t lastSlot) {
 }
 
 void DragonVM::collectGarbage() {
-    gc_.collect([&](const std::function<void(GcObject*)>& mark) {
-        std::unordered_set<const void*> visitedContainers;
-        auto markValue = [&](auto& self, const Value& v) -> void {
+    std::vector<GcObject*> grayObjects;
+    std::vector<Value> valueWorklist;
+    std::unordered_set<const void*> visitedContainers;
+
+    auto markObj = [&](GcObject* obj) {
+        if (!obj || obj->marked) return;
+        obj->marked = true;
+        grayObjects.push_back(obj);
+    };
+
+    auto pushVal = [&](const Value& v) {
+        if (v.isCallable() || v.isList() || v.isMap() || v.isStructInstance() ||
+            v.isStructType() || v.isModule()) {
+            valueWorklist.push_back(v);
+        }
+    };
+
+    auto drainValues = [&]() {
+        while (!valueWorklist.empty()) {
+            Value v = std::move(valueWorklist.back());
+            valueWorklist.pop_back();
             if (v.isCallable()) {
                 if (auto* vc = dynamic_cast<const VmClosureCallable*>(v.asCallable().get())) {
-                    mark(vc->rawClosure());
+                    markObj(vc->rawClosure());
                 }
             } else if (v.isList()) {
-                if (visitedContainers.insert(v.asList().get()).second) {
-                    for (const auto& el : *v.asList()) self(self, el);
+                const void* ptr = v.asList().get();
+                if (visitedContainers.insert(ptr).second) {
+                    for (const auto& el : *v.asList()) pushVal(el);
                 }
             } else if (v.isMap()) {
-                if (visitedContainers.insert(v.asMap().get()).second) {
-                    for (const auto& kv : v.asMap()->entries) self(self, kv.second);
+                const void* ptr = v.asMap().get();
+                if (visitedContainers.insert(ptr).second) {
+                    for (const auto& kv : v.asMap()->entries) pushVal(kv.second);
                 }
             } else if (v.isStructInstance()) {
-                if (visitedContainers.insert(v.asStructInstance().get()).second) {
-                    for (const auto& kv : v.asStructInstance()->fields) self(self, kv.second);
+                const void* ptr = v.asStructInstance().get();
+                if (visitedContainers.insert(ptr).second) {
+                    for (const auto& kv : v.asStructInstance()->fields) pushVal(kv.second);
                 }
             } else if (v.isStructType()) {
-                for (const auto& m : v.asStructType()->methods) {
-                    if (auto* vc = dynamic_cast<const VmClosureCallable*>(m.second.get())) {
-                        mark(vc->rawClosure());
+                const void* ptr = v.asStructType().get();
+                if (visitedContainers.insert(ptr).second) {
+                    for (const auto& m : v.asStructType()->methods) {
+                        if (auto* vc = dynamic_cast<const VmClosureCallable*>(m.second.get())) {
+                            markObj(vc->rawClosure());
+                        }
                     }
                 }
             } else if (v.isModule()) {
-                for (const auto& ex : v.asModule()->exports) self(self, ex.second);
+                const void* ptr = v.asModule().get();
+                if (visitedContainers.insert(ptr).second) {
+                    for (const auto& ex : v.asModule()->exports) pushVal(ex.second);
+                }
             }
-        };
-
-        for (const auto& v : stack_) markValue(markValue, v);
-        for (const auto& f : frames_) mark(f.closure);
-        for (GcUpvalue* uv : openUpvalues_) {
-            mark(uv);
-            if (!uv->isOpen) markValue(markValue, uv->closed);
         }
-        for (const auto& kv : bridgeInterp_.globals()->values()) {
-            markValue(markValue, kv.second);
+    };
+
+    // Trace all VM execution & exception roots
+    for (const auto& v : stack_) pushVal(v);
+    for (const auto& f : frames_) {
+        markObj(f.closure);
+        if (f.pendingType != VmFrame::PendingExitType::NONE) pushVal(f.pendingValue);
+    }
+    for (GcUpvalue* uv : openUpvalues_) markObj(uv);
+    for (const auto& argVec : nativeArgRoots_) {
+        for (const auto& a : argVec) pushVal(a);
+    }
+    for (const auto& kv : bridgeInterp_.globals()->values()) pushVal(kv.second);
+    for (const auto& mkv : bridgeInterp_.moduleLoader().cache()) {
+        if (mkv.second) pushVal(Value(mkv.second));
+    }
+    if (currentModule_) pushVal(Value(currentModule_));
+
+    // Iterative mark closure over both GcObject graph and Value containers
+    gc_.collect([&](const std::function<void(GcObject*)>& mark) {
+        drainValues();
+        while (!grayObjects.empty()) {
+            GcObject* obj = grayObjects.back();
+            grayObjects.pop_back();
+            mark(obj);
+            if (auto* cl = dynamic_cast<GcClosure*>(obj)) {
+                for (GcUpvalue* uv : cl->upvalues) markObj(uv);
+                if (cl->boundThis) pushVal(Value(cl->boundThis));
+            } else if (auto* uv = dynamic_cast<GcUpvalue*>(obj)) {
+                if (!uv->isOpen) pushVal(uv->closed);
+            }
+            drainValues();
         }
     });
 }
@@ -211,6 +264,8 @@ bool DragonVM::handleThrownValue(const Value& thrown, const SourceSpan& span) {
             return true;
         }
         if (h.finallyIp != 0xFFFF) {
+            frames_.back().pendingType = VmFrame::PendingExitType::THROW;
+            frames_.back().pendingValue = thrown;
             frames_.back().ip = h.finallyIp;
             return true;
         }
@@ -344,7 +399,7 @@ void DragonVM::callClosure(GcClosure* closure, uint8_t argCount, const SourceSpa
         push(Value(rest));
     }
 
-    frames_.push_back(VmFrame{closure, 0, calleeSlot});
+    frames_.push_back(VmFrame{closure, 0, calleeSlot, VmFrame::PendingExitType::NONE, Value()});
     if (frames_.size() > maxDepthSeen_) {
         maxDepthSeen_ = frames_.size();
     }
@@ -364,12 +419,13 @@ Value DragonVM::invokeClosure(GcClosure* closure, const std::vector<Value>& args
 }
 
 Value DragonVM::execute(const BytecodeModule& mod) {
+    verifyBytecodeModule(mod);
     loadedModules_.push_back(mod);
     const BytecodeModule& storedMod = loadedModules_.back();
 
     GcClosure* mainClosure = gc_.allocate<GcClosure>(&storedMod.protos[0]);
     push(Value(std::make_shared<VmClosureCallable>(this, mainClosure)));
-    frames_.push_back(VmFrame{mainClosure, 0, 0});
+    frames_.push_back(VmFrame{mainClosure, 0, 0, VmFrame::PendingExitType::NONE, Value()});
     return runLoop(0);
 }
 
@@ -443,22 +499,28 @@ Value DragonVM::runLoop(size_t targetFrameDepth) {
                 }
                 case OpCode::OP_GET_LOCAL: {
                     uint16_t slot = readU16(frame);
-                    push(stack_[frame.baseSlot + slot]);
+                    size_t idx = frame.baseSlot + slot;
+                    if (idx >= stack_.size()) vmError(span, "Local variable slot out of bounds");
+                    push(stack_[idx]);
                     break;
                 }
                 case OpCode::OP_SET_LOCAL: {
                     uint16_t slot = readU16(frame);
-                    stack_[frame.baseSlot + slot] = peek(0);
+                    size_t idx = frame.baseSlot + slot;
+                    if (idx >= stack_.size()) vmError(span, "Local variable slot out of bounds");
+                    stack_[idx] = peek(0);
                     break;
                 }
                 case OpCode::OP_GET_UPVALUE: {
                     uint16_t slot = readU16(frame);
+                    if (slot >= frame.closure->upvalues.size()) vmError(span, "Upvalue slot out of bounds");
                     GcUpvalue* uv = frame.closure->upvalues[slot];
                     push(uv->isOpen ? stack_[uv->stackIndex] : uv->closed);
                     break;
                 }
                 case OpCode::OP_SET_UPVALUE: {
                     uint16_t slot = readU16(frame);
+                    if (slot >= frame.closure->upvalues.size()) vmError(span, "Upvalue slot out of bounds");
                     GcUpvalue* uv = frame.closure->upvalues[slot];
                     if (uv->isOpen) stack_[uv->stackIndex] = peek(0);
                     else uv->closed = peek(0);
@@ -554,11 +616,17 @@ Value DragonVM::runLoop(size_t targetFrameDepth) {
                         } else {
                             std::vector<Value> args(argc);
                             for (int i = argc - 1; i >= 0; --i) args[i] = pop();
-                            pop(); // callee
-                            const CallablePtr& fn = callee.asCallable();
+                            Value calleeRoot = pop(); // callee
+                            const CallablePtr& fn = calleeRoot.asCallable();
                             if (args.size() < fn->minArity() || args.size() > fn->maxArity()) {
                                 vmError(span, "Function '" + fn->name() + "' arity mismatch");
                             }
+                            nativeArgRoots_.push_back(args);
+                            nativeArgRoots_.back().push_back(calleeRoot);
+                            struct RootPop {
+                                std::vector<std::vector<Value>>& r;
+                                ~RootPop() { if (!r.empty()) r.pop_back(); }
+                            } rootPop{nativeArgRoots_};
                             push(fn->call(bridgeInterp_, args, span));
                         }
                     } else if (callee.isStructType()) {
@@ -576,10 +644,27 @@ Value DragonVM::runLoop(size_t targetFrameDepth) {
                     break;
                 }
                 case OpCode::OP_RETURN: {
+                    Value retVal = pop();
+                    size_t curFrameIdx = frames_.size() - 1;
+                    bool deferredToFinally = false;
+                    while (!tryStack_.empty() && tryStack_.back().frameIndex == curFrameIdx) {
+                        VmTryHandler h = tryStack_.back();
+                        tryStack_.pop_back();
+                        if (h.finallyIp != 0xFFFF) {
+                            closeUpvalues(h.stackDepth);
+                            stack_.resize(h.stackDepth);
+                            frame.pendingType = VmFrame::PendingExitType::RETURN;
+                            frame.pendingValue = std::move(retVal);
+                            frame.ip = h.finallyIp;
+                            deferredToFinally = true;
+                            break;
+                        }
+                    }
+                    if (deferredToFinally) break;
+
                     if (callHook_ && frame.closure && frame.closure->proto) {
                         callHook_(frame.closure->proto->name, false);
                     }
-                    Value retVal = pop();
                     size_t base = frame.baseSlot;
                     closeUpvalues(base);
                     frames_.pop_back();
@@ -592,6 +677,7 @@ Value DragonVM::runLoop(size_t targetFrameDepth) {
                 }
                 case OpCode::OP_BUILD_LIST: {
                     uint16_t count = readU16(frame);
+                    if (stack_.size() < frame.baseSlot + count) vmError(span, "Stack underflow in OP_BUILD_LIST");
                     auto list = std::make_shared<std::vector<Value>>(count);
                     for (int i = static_cast<int>(count) - 1; i >= 0; --i) {
                         (*list)[static_cast<size_t>(i)] = pop();
@@ -601,6 +687,9 @@ Value DragonVM::runLoop(size_t targetFrameDepth) {
                 }
                 case OpCode::OP_BUILD_MAP: {
                     uint16_t count = readU16(frame);
+                    if (stack_.size() < frame.baseSlot + static_cast<size_t>(count) * 2) {
+                        vmError(span, "Stack underflow in OP_BUILD_MAP");
+                    }
                     auto m = std::make_shared<MapData>();
                     std::vector<std::pair<Value, Value>> pairs(count);
                     for (int i = static_cast<int>(count) - 1; i >= 0; --i) {
@@ -758,6 +847,47 @@ Value DragonVM::runLoop(size_t targetFrameDepth) {
                     Value thrown = pop();
                     if (!handleThrownValue(thrown, span)) {
                         vmError(span, "Uncaught exception: " + thrown.toString());
+                    }
+                    break;
+                }
+                case OpCode::OP_END_FINALLY: {
+                    if (frame.pendingType == VmFrame::PendingExitType::RETURN) {
+                        Value retVal = std::move(frame.pendingValue);
+                        frame.pendingType = VmFrame::PendingExitType::NONE;
+                        size_t curFrameIdx = frames_.size() - 1;
+                        bool deferred = false;
+                        while (!tryStack_.empty() && tryStack_.back().frameIndex == curFrameIdx) {
+                            VmTryHandler h = tryStack_.back();
+                            tryStack_.pop_back();
+                            if (h.finallyIp != 0xFFFF) {
+                                closeUpvalues(h.stackDepth);
+                                stack_.resize(h.stackDepth);
+                                frame.pendingType = VmFrame::PendingExitType::RETURN;
+                                frame.pendingValue = std::move(retVal);
+                                frame.ip = h.finallyIp;
+                                deferred = true;
+                                break;
+                            }
+                        }
+                        if (!deferred) {
+                            if (callHook_ && frame.closure && frame.closure->proto) {
+                                callHook_(frame.closure->proto->name, false);
+                            }
+                            size_t base = frame.baseSlot;
+                            closeUpvalues(base);
+                            frames_.pop_back();
+                            stack_.resize(base);
+                            push(std::move(retVal));
+                            if (frames_.size() == targetFrameDepth) {
+                                return pop();
+                            }
+                        }
+                    } else if (frame.pendingType == VmFrame::PendingExitType::THROW) {
+                        Value thrown = std::move(frame.pendingValue);
+                        frame.pendingType = VmFrame::PendingExitType::NONE;
+                        if (!handleThrownValue(thrown, span)) {
+                            vmError(span, "Uncaught exception: " + thrown.toString());
+                        }
                     }
                     break;
                 }

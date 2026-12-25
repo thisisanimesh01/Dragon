@@ -327,12 +327,21 @@ int main(int argc, char* argv[]) {
         }
         if (sub == "fmt") {
             bool checkOnly = false;
+            bool useStdin = false;
             std::string file;
             for (int i = 2; i < argc; ++i) {
-                if (std::string(argv[i]) == "--check") checkOnly = true;
-                else file = argv[i];
+                std::string a = argv[i];
+                if (a == "--check") checkOnly = true;
+                else if (a == "--stdin") useStdin = true;
+                else file = a;
             }
-            if (file.empty()) { std::cerr << "Usage: dragon fmt [--check] <file.drn>\n"; return 1; }
+            if (useStdin) {
+                std::ostringstream ss;
+                ss << std::cin.rdbuf();
+                std::cout << dragon::formatDragonSource(ss.str());
+                return 0;
+            }
+            if (file.empty()) { std::cerr << "Usage: dragon fmt [--check|--stdin] <file.drn>\n"; return 1; }
             std::string src, ioErr;
             if (!readFileChecked(file, src, ioErr)) { std::cerr << ioErr << "\n"; return 1; }
             std::string formatted = dragon::formatDragonSource(src);
@@ -497,6 +506,26 @@ int main(int argc, char* argv[]) {
     if (!readFileChecked(targetFile, source, ioErr)) {
         std::cerr << ioErr << "\n";
         return 1;
+    }
+
+    if (targetFile.size() >= 5 && targetFile.compare(targetFile.size() - 5, 5, ".drnc") == 0) {
+        try {
+            std::vector<uint8_t> bytes(source.begin(), source.end());
+            auto mod = dragon::deserializeBytecode(bytes, targetFile);
+            dragon::DragonVM vm(runtimeConfig);
+            vm.execute(mod);
+            if (printGcStats) {
+                auto st = vm.gcStats();
+                std::cerr << "[GC] live=" << st.liveObjects
+                          << " bytes=" << st.bytesAllocated
+                          << " collections=" << st.totalCollections
+                          << " reclaimed=" << st.totalReclaimedObjects << "\n";
+            }
+            return 0;
+        } catch (const dragon::DragonError& err) {
+            std::cerr << dragon::formatDiagnostic(err, "") << "\n";
+            return dragon::exitCodeFor(err.category());
+        }
     }
 
     if (profileFlag) {

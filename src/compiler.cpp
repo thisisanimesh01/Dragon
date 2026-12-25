@@ -247,7 +247,7 @@ void BytecodeCompiler::compileStmt(const Stmt* stmt) {
         patchJump(elseJump, ifStmt->span);
     } else if (auto* whileStmt = dynamic_cast<const WhileStmt*>(stmt)) {
         size_t loopStart = chunk().code.size();
-        cur().loops.push_back(LoopContext{loopStart, cur().scopeDepth, {}});
+        cur().loops.push_back(LoopContext{loopStart, cur().scopeDepth, cur().activeFinallyBlocks.size(), {}});
 
         compileExpr(whileStmt->condition.get());
         size_t exitJump = emitJump(OpCode::OP_JUMP_IF_FALSE, whileStmt->span);
@@ -333,7 +333,7 @@ void BytecodeCompiler::compileStmt(const Stmt* stmt) {
         emitOpU16(OpCode::OP_SET_LOCAL, idxSlot, forStmt->span);
         emitOp(OpCode::OP_POP, forStmt->span);
 
-        cur().loops.push_back(LoopContext{loopStart, forOuterDepth, {}});
+        cur().loops.push_back(LoopContext{loopStart, forOuterDepth, cur().activeFinallyBlocks.size(), {}});
         compileBlock(forStmt->body.get());
         endScope(forStmt->span);
         emitLoop(loopStart, forStmt->span);
@@ -385,6 +385,12 @@ void BytecodeCompiler::compileStmt(const Stmt* stmt) {
         emitOp(OpCode::OP_RETURN, retStmt->span);
     } else if (auto* brkStmt = dynamic_cast<const BreakStmt*>(stmt)) {
         const auto& loop = cur().loops.back();
+        for (size_t ti = cur().activeFinallyBlocks.size(); ti > loop.tryDepth; --ti) {
+            emitOp(OpCode::OP_POP_TRY, brkStmt->span);
+            if (cur().activeFinallyBlocks[ti - 1]) {
+                compileBlock(cur().activeFinallyBlocks[ti - 1]);
+            }
+        }
         for (int i = static_cast<int>(cur().locals.size()) - 1;
              i >= 0 && cur().locals[static_cast<size_t>(i)].depth > loop.scopeDepth; --i) {
             emitOp(cur().locals[static_cast<size_t>(i)].isCaptured ? OpCode::OP_CLOSE_UPVALUE : OpCode::OP_POP,
@@ -394,6 +400,12 @@ void BytecodeCompiler::compileStmt(const Stmt* stmt) {
         cur().loops.back().breakJumps.push_back(j);
     } else if (auto* contStmt = dynamic_cast<const ContinueStmt*>(stmt)) {
         const auto& loop = cur().loops.back();
+        for (size_t ti = cur().activeFinallyBlocks.size(); ti > loop.tryDepth; --ti) {
+            emitOp(OpCode::OP_POP_TRY, contStmt->span);
+            if (cur().activeFinallyBlocks[ti - 1]) {
+                compileBlock(cur().activeFinallyBlocks[ti - 1]);
+            }
+        }
         for (int i = static_cast<int>(cur().locals.size()) - 1;
              i >= 0 && cur().locals[static_cast<size_t>(i)].depth > loop.scopeDepth; --i) {
             emitOp(cur().locals[static_cast<size_t>(i)].isCaptured ? OpCode::OP_CLOSE_UPVALUE : OpCode::OP_POP,
@@ -411,16 +423,29 @@ void BytecodeCompiler::compileStmt(const Stmt* stmt) {
         emitByte(0xFF, tryStmt->span);
         emitByte(0xFF, tryStmt->span);
 
+        cur().activeFinallyBlocks.push_back(tryStmt->finallyBlock.get());
         compileBlock(tryStmt->tryBlock.get());
+        cur().activeFinallyBlocks.pop_back();
+
         emitOp(OpCode::OP_POP_TRY, tryStmt->span);
         size_t afterTryJump = emitJump(OpCode::OP_JUMP, tryStmt->span);
 
         uint16_t catchIp = 0xFFFF;
+        size_t catchPushFinPos = 0;
         if (tryStmt->catchBlock) {
             catchIp = static_cast<uint16_t>(chunk().code.size());
+            if (tryStmt->finallyBlock) {
+                catchPushFinPos = chunk().code.size();
+                emitOp(OpCode::OP_PUSH_TRY, tryStmt->catchBlock->span);
+                emitByte(0xFF, tryStmt->catchBlock->span);
+                emitByte(0xFF, tryStmt->catchBlock->span);
+                emitByte(0xFF, tryStmt->catchBlock->span);
+                emitByte(0xFF, tryStmt->catchBlock->span);
+                cur().activeFinallyBlocks.push_back(tryStmt->finallyBlock.get());
+            }
             beginScope();
             if (!tryStmt->catchVar.empty()) {
-                addLocal(tryStmt->catchVar, false); // VM pushes thrown value onto stack
+                addLocal(tryStmt->catchVar, false);
             } else {
                 emitOp(OpCode::OP_POP, tryStmt->catchBlock->span);
             }
@@ -428,6 +453,10 @@ void BytecodeCompiler::compileStmt(const Stmt* stmt) {
                 compileStmt(s.get());
             }
             endScope(tryStmt->catchBlock->span);
+            if (tryStmt->finallyBlock) {
+                cur().activeFinallyBlocks.pop_back();
+                emitOp(OpCode::OP_POP_TRY, tryStmt->catchBlock->span);
+            }
         }
         patchJump(afterTryJump, tryStmt->span);
 
@@ -435,12 +464,17 @@ void BytecodeCompiler::compileStmt(const Stmt* stmt) {
         if (tryStmt->finallyBlock) {
             finallyIp = static_cast<uint16_t>(chunk().code.size());
             compileBlock(tryStmt->finallyBlock.get());
+            emitOp(OpCode::OP_END_FINALLY, tryStmt->finallyBlock->span);
         }
 
         chunk().code[pushTryPos + 1] = static_cast<uint8_t>(catchIp & 0xFF);
         chunk().code[pushTryPos + 2] = static_cast<uint8_t>((catchIp >> 8) & 0xFF);
         chunk().code[pushTryPos + 3] = static_cast<uint8_t>(finallyIp & 0xFF);
         chunk().code[pushTryPos + 4] = static_cast<uint8_t>((finallyIp >> 8) & 0xFF);
+        if (tryStmt->catchBlock && tryStmt->finallyBlock) {
+            chunk().code[catchPushFinPos + 3] = static_cast<uint8_t>(finallyIp & 0xFF);
+            chunk().code[catchPushFinPos + 4] = static_cast<uint8_t>((finallyIp >> 8) & 0xFF);
+        }
     } else if (auto* impStmt = dynamic_cast<const ImportStmt*>(stmt)) {
         uint16_t pIdx = makeStringConst(impStmt->path);
         uint16_t aIdx = makeStringConst(impStmt->alias);
