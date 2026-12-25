@@ -6,8 +6,8 @@ Iterations per workload: 5
 
 Workload                  Median (ms)     Min (ms)     Max (ms)   Stdev (ms)
 ----------------------------------------------------------------------------
-startup_hello                    4.85         4.63         6.64         0.82
-loop_arithmetic_50k            128.86       128.34       133.53         2.18
-fib_recursive_22              2899.76      2867.37      3995.28       494.92
-list_ops_5k                     18.00        17.30        18.87         0.63
-prime_sieve_1500               100.97        99.49       102.30         1.03
+startup_hello                    5.84         4.03        15.44         4.51
+loop_arithmetic_50k            164.73       133.96       296.09        63.50
+fib_recursive_22              4156.76      3032.05     10156.76      2868.26
+list_ops_5k                     18.92        18.02        19.58         0.56
+prime_sieve_1500               102.94       101.38       111.72         4.14

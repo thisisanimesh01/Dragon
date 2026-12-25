@@ -280,6 +280,99 @@ TEST_CASE(diagnostics_and_ast_dump) {
     require(diag.find("^") != std::string::npos, "diag caret");
 }
 
+// -------------------- G. REMEDIATION REGRESSION TESTS --------------------
+
+TEST_CASE(regression_floor_ceil_exact_int_and_bounds) {
+    std::string out = runCode(
+        "say floor(9223372036854775807)\n"
+        "say ceil(9223372036854775807)\n"
+        "say floor(9007199254740993)\n"
+        "say ceil(9007199254740993)\n"
+        "say floor(-3.2)\n"
+        "say ceil(-3.2)\n"
+    );
+    require(out == "9223372036854775807\n9223372036854775807\n9007199254740993\n9007199254740993\n-4\n-3\n",
+            "floor/ceil exact int failed: " + out);
+
+    requireThrows<DragonError>([]() { runCode("say floor(1.0e30)"); }, "floor out-of-range float");
+    requireThrows<DragonError>([]() { runCode("say ceil(-1.0e30)"); }, "ceil out-of-range float");
+    requireThrows<DragonError>([]() { runCode("say floor(pow(10.0, 400.0))"); }, "floor inf");
+    requireThrows<DragonError>([]() { runCode("say ceil(sqrt(0.0) / 0.0)"); }, "div zero");
+}
+
+TEST_CASE(regression_cyclic_lists_rejected) {
+    requireThrows<DragonError>([]() {
+        runCode("let a = [1]\npush(a, a)");
+    }, "direct push cycle");
+    requireThrows<DragonError>([]() {
+        runCode("let a = [1]\nlet b = [a]\npush(a, b)");
+    }, "indirect push cycle");
+    requireThrows<DragonError>([]() {
+        runCode("let a = [1]\na[0] = a");
+    }, "direct index assign cycle");
+    requireThrows<DragonError>([]() {
+        runCode("let a = [1]\nlet b = [a]\na[0] = b");
+    }, "indirect index assign cycle");
+}
+
+TEST_CASE(regression_deep_chains_bounded_by_parser_depth) {
+    std::string assignChain = "let x = 0\n";
+    for (int i = 0; i < 300; ++i) assignChain += "x = ";
+    assignChain += "1";
+    requireThrows<ParseErrorCollection>([&]() {
+        parse(tokenize(assignChain), 256);
+    }, "deep assignment chain");
+
+    std::string binChain = "say 1";
+    for (int i = 0; i < 300; ++i) binChain += " + 1";
+    requireThrows<ParseErrorCollection>([&]() {
+        parse(tokenize(binChain), 256);
+    }, "deep binary chain");
+
+    std::string ifChain = "if false { say 0 }";
+    for (int i = 0; i < 300; ++i) ifChain += " else if false { say 0 }";
+    requireThrows<ParseErrorCollection>([&]() {
+        parse(tokenize(ifChain), 256);
+    }, "deep else-if chain");
+
+    std::string idxChain = "let a = [0]\nsay a";
+    for (int i = 0; i < 300; ++i) idxChain += "[0]";
+    requireThrows<ParseErrorCollection>([&]() {
+        parse(tokenize(idxChain), 256);
+    }, "deep postfix index chain");
+}
+
+TEST_CASE(regression_env_pruning_and_closure_cycle_collection) {
+    std::string out = runCode(
+        "def makeDead() {\n"
+        "    let x = 42\n"
+        "    def inner() { return inner }\n"
+        "    return x\n"
+        "}\n"
+        "let i = 0\n"
+        "let sum = 0\n"
+        "while i < 3000 {\n"
+        "    sum = sum + makeDead()\n"
+        "    i = i + 1\n"
+        "}\n"
+        "say sum\n"
+    );
+    require(out == "126000\n", "env pruning / cycle collection failed: " + out);
+}
+
+TEST_CASE(regression_large_int64_min_max_equality_and_range) {
+    std::string out = runCode(
+        "say min(9007199254740993, 9007199254740992)\n"
+        "say max(9007199254740993, 9007199254740992)\n"
+        "say min([9223372036854775807, 9223372036854775806])\n"
+        "say max([9223372036854775807, 9223372036854775806])\n"
+        "say 9007199254740993 == 9007199254740992.0\n"
+        "say len(range(9223372036854775805, 9223372036854775807, 10))\n"
+    );
+    require(out == "9007199254740992\n9007199254740993\n9223372036854775806\n9223372036854775807\nfalse\n1\n",
+            "large int64 comparison/range failed: " + out);
+}
+
 } // namespace
 
 int main() {

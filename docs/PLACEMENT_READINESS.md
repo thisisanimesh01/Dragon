@@ -13,7 +13,7 @@
 | **Parser** | Recursive-descent with precedence climbing & error synchronization | Pratt parser or Bison | Direct 1:1 mapping to EBNF grammar, clear call stack, easy `maxDepth` RAII guard. |
 | **AST Ownership** | `std::unique_ptr<Expr/Stmt>` (`std::shared_ptr<BlockStmt>` for `DefStmt`) | Raw pointers or arena | Zero manual `delete`; `shared_ptr` on function bodies lets closures outlive temporary REPL ASTs safely. |
 | **Runtime Values** | `std::variant<monostate, int64_t, double, bool, string, ListPtr, CallablePtr>` | Tagged union / `void*` | Type-safe C++17 visitation, no manual union tag bugs, clean value semantics for primitives. |
-| **Scoping** | Linked `Environment` nodes via `std::shared_ptr<Environment>` | Flat global symbol table | Enables true lexical scoping and closures; trade-off is O(D) lookup where D is scope depth and potential cycle on top-level self-recursion (mitigated by `globals_->clear()` on interpreter teardown). |
+| **Scoping** | Linked `Environment` nodes via `std::shared_ptr<Environment>` | Flat global symbol table | Enables true lexical scoping and closures; `allEnvs_` prunes expired `weak_ptr`s, runs top-level mark-and-clear `collectUnreachableCycles()`, and clears all environments in `~Interpreter()`. |
 | **Execution** | Tree-walk AST interpreter | Bytecode VM | Simpler to verify and debug for v0.1.0; slower on tight loops/recursion (e.g., `fib(22)` ~2.9s in Release), motivating a future bytecode VM in v0.2.0. |
 
 ## 3. Evidence-Backed Resume Bullet Points
@@ -28,7 +28,7 @@
 - Eliminated signed integer overflow UB and out-of-bounds memory access through explicit `int64_t` overflow checks, bounds-checked indexing, configurable call-depth (`256`) and step-budget (`10M`) limits, verified under **ASan + UBSan**.
 
 ### Systems Software Engineer
-- Implemented a zero-dependency **C++17** language runtime with deterministic exit codes (`0`–`5`), `16 MiB` source size cap, parser nesting limits, and reproducible **Apple Silicon M1** benchmarks (`4.85 ms` startup, `128.86 ms` for 50k-iteration arithmetic loop in Release `-O3`).
+- Implemented a zero-dependency **C++17** language runtime with deterministic exit codes (`0`–`5`), `16 MiB` source size cap, parser nesting limits, and reproducible **Apple Silicon M1** benchmarks (`5.84 ms` startup, `164.73 ms` for 50k-iteration arithmetic loop in Release `-O3`).
 
 ### Developer Tools Engineer
 - Built an interactive multiline **REPL** with persistent lexical state, error recovery without state corruption, and CLI inspection modes (`--check`, `--dump-tokens`, `--dump-ast`, `--max-depth`, `--max-steps`).

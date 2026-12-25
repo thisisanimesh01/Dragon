@@ -17,7 +17,7 @@ dragon [--repl] [options]
 | `--check <file>` | Run lexer, parser, and semantic analyzer without executing. |
 | `--dump-tokens <file>` | Print tokenized stream with line/column positions. |
 | `--dump-ast <file>` | Print indented Abstract Syntax Tree. |
-| `--max-depth <n>` | Set maximum parser nesting and call stack depth (default: `256`). |
+| `--max-depth <n>` | Set maximum parser nesting and call stack depth (`1..1024`, default: `256`). |
 | `--max-steps <n>` | Set execution step budget (default: `10000000`; `0` = unlimited). |
 
 ## Exit Codes

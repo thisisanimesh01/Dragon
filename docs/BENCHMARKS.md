@@ -17,30 +17,30 @@ All benchmarks were executed on the target development machine using `benchmarks
 
 | Workload | Median (ms) | Min (ms) | Max (ms) | Stdev (ms) |
 |---|---:|---:|---:|---:|
-| `startup_hello` (`examples/hello.drn`) | 4.85 | 4.63 | 6.64 | 0.82 |
-| `loop_arithmetic_50k` (50,000 iterations) | 128.86 | 128.34 | 133.53 | 2.18 |
-| `fib_recursive_22` (57,313 calls) | 2899.76 | 2867.37 | 3995.28 | 494.92 |
-| `list_ops_5k` (5,000 push + sum) | 18.00 | 17.30 | 18.87 | 0.63 |
-| `prime_sieve_1500` (primes up to 1,500) | 100.97 | 99.49 | 102.30 | 1.03 |
+| `startup_hello` (`examples/hello.drn`) | 5.84 | 4.03 | 15.44 | 4.51 |
+| `loop_arithmetic_50k` (50,000 iterations) | 164.73 | 133.96 | 296.09 | 63.50 |
+| `fib_recursive_22` (57,313 calls) | 4156.76 | 3032.05 | 10156.76 | 2868.26 |
+| `list_ops_5k` (5,000 push + sum) | 18.92 | 18.02 | 19.58 | 0.56 |
+| `prime_sieve_1500` (primes up to 1,500) | 102.94 | 101.38 | 111.72 | 4.14 |
 
 ### Debug Build (`./build-debug/dragon`)
 
 | Workload | Median (ms) | Min (ms) | Max (ms) | Stdev (ms) |
 |---|---:|---:|---:|---:|
-| `startup_hello` | 6.55 | 6.03 | 349.33 | 153.27 |
-| `loop_arithmetic_50k` | 363.34 | 339.61 | 460.23 | 49.48 |
-| `fib_recursive_22` | 3207.38 | 3152.01 | 3321.62 | 64.82 |
-| `list_ops_5k` | 54.66 | 53.52 | 56.29 | 1.09 |
-| `prime_sieve_1500` | 132.01 | 130.60 | 136.27 | 2.19 |
+| `startup_hello` | 4.52 | 4.32 | 9.99 | 2.50 |
+| `loop_arithmetic_50k` | 374.03 | 364.44 | 398.60 | 14.35 |
+| `fib_recursive_22` | 3582.08 | 3298.49 | 4770.68 | 606.89 |
+| `list_ops_5k` | 77.33 | 61.06 | 168.55 | 43.66 |
+| `prime_sieve_1500` | 164.85 | 146.62 | 205.11 | 22.62 |
 
 ## Algorithmic Complexity & Bottleneck Analysis
 
 - **Lexer**: O(N) single-pass over source bytes.
 - **Parser**: O(T) single-pass recursive descent over token stream.
 - **Tree-Walk Execution**:
-  - `loop_arithmetic_50k` is **2.82x faster** in Release (`128.86 ms`) than Debug (`363.34 ms`) due to inlining and `std::variant` dispatch optimization.
-  - `list_ops_5k` is **3.04x faster** in Release (`18.00 ms`) than Debug (`54.66 ms`).
-  - `fib_recursive_22` (O(2^n) calls, 57,313 invocations) is dominated by per-call `std::shared_ptr<Environment>` + `std::unordered_map` allocation (~50 us/call). Moving to a bytecode VM with flat local register slots in v0.2.0 is the primary optimization path.
+  - `loop_arithmetic_50k` is **2.27x faster** in Release (`164.73 ms`) than Debug (`374.03 ms`) due to inlining and `std::variant` dispatch optimization.
+  - `list_ops_5k` is **4.09x faster** in Release (`18.92 ms`) than Debug (`77.33 ms`).
+  - `fib_recursive_22` (O(2^n) calls, 57,313 invocations) is dominated by per-call `std::shared_ptr<Environment>` + `std::unordered_map` allocation. Moving to a bytecode VM with flat local register slots in v0.2.0 is the primary optimization path.
 
 ## Reproducing
 

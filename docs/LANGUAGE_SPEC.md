@@ -157,7 +157,7 @@ Dragon has 7 runtime value types:
 ### 4.3 Equality and Comparison
 
 - `==` and `!=`:
-  - `Int` and `Float` compare numerically (`10 == 10.0` is `true`).
+  - `Int` and `Float` compare numerically using exact 64-bit integer / IEEE-754 comparison (no lossy `double` rounding of `int64_t`).
   - `Null == Null` is `true`.
   - `Bool == Bool`, `String == String` compare by value.
   - `List == List` compares element-by-element recursively.
@@ -171,6 +171,7 @@ Dragon has 7 runtime value types:
 - Lists (`list[i]`) and Strings (`str[i]`) support 0-based integer indexing (`0 <= i < len`).
 - Negative or out-of-bounds indices, or non-integer indices, raise a **Runtime Error**.
 - List element assignment (`list[i] = val`) mutates the list in place. String element assignment is a **Runtime Error** (strings are immutable).
+- **Cyclic List Prevention**: Creating a direct or indirect list reference cycle via `push()` or `list[i] = val` is rejected with a **Runtime Error**.
 
 ## 5. Variables, Lexical Scope, and Functions
 

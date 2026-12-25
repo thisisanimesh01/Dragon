@@ -19,18 +19,18 @@ All built-in functions are registered in the global environment at interpreter s
 | Function | Signature | Description | Errors |
 |---|---|---|---|
 | `abs` | `abs(x)` | Absolute value (`int` or `float`). | Runtime error on non-number or `INT64_MIN` overflow. |
-| `min` | `min(a, b)` or `min(list)` | Minimum of two numbers or a non-empty numeric list. | Runtime error on empty list or non-numeric elements. |
-| `max` | `max(a, b)` or `max(list)` | Maximum of two numbers or a non-empty numeric list. | Runtime error on empty list or non-numeric elements. |
+| `min` | `min(a, b)` or `min(list)` | Minimum of two numbers or a non-empty numeric list (exact `int64` comparison). | Runtime error on empty list, `NaN`, or non-numeric elements. |
+| `max` | `max(a, b)` or `max(list)` | Maximum of two numbers or a non-empty numeric list (exact `int64` comparison). | Runtime error on empty list, `NaN`, or non-numeric elements. |
 | `sqrt` | `sqrt(x)` | Square root as `float`. | Runtime error if `x < 0` or non-numeric. |
 | `pow` | `pow(base, exp)` | Exponentiation as `float`. | Runtime error if non-numeric. |
-| `floor` | `floor(x)` | Largest integer `<= x` as `int`. | Runtime error if non-numeric. |
-| `ceil` | `ceil(x)` | Smallest integer `>= x` as `int`. | Runtime error if non-numeric. |
+| `floor` | `floor(x)` | Preserves `int` exactly; for `float`, returns largest `int <= x`. | Runtime error if non-numeric, `NaN`, `Inf`, or out of `int64` range. |
+| `ceil` | `ceil(x)` | Preserves `int` exactly; for `float`, returns smallest `int >= x`. | Runtime error if non-numeric, `NaN`, `Inf`, or out of `int64` range. |
 
 ## List & Range Functions
 
 | Function | Signature | Description | Errors |
 |---|---|---|---|
-| `push` | `push(list, val)` | Appends `val` to `list` in place and returns new length. | Runtime error if first arg is not a `list`. |
+| `push` | `push(list, val)` | Appends `val` to `list` in place and returns new length. | Runtime error if first arg is not a `list` or if `val` creates a cyclic list. |
 | `pop` | `pop(list)` | Removes and returns the last element of `list`. | Runtime error if not a `list` or if empty. |
 | `slice` | `slice(seq, start, end)` | Returns sub-list or sub-string in `[start, end)`. | Runtime error if `start`/`end` are not `int` or `seq` is invalid. |
 | `range` | `range(stop)` / `range(start, stop[, step])` | Generates a list of integers. | Runtime error if step is `0`, non-int args, or size > 1,000,000. |
