@@ -30,6 +30,60 @@ double requireNumber(const Value& v, const std::string& fnName, const SourceSpan
     return v.toDouble();
 }
 
+int64_t doubleToInt64Checked(double d, const char* fnName, const SourceSpan& span) {
+    if (std::isnan(d) || std::isinf(d) ||
+        d < -9223372036854775808.0 ||
+        d >= 9223372036854775808.0) {
+        throw DragonError(ErrorCategory::Runtime, span,
+                          std::string(fnName) + "() value is non-finite or out of int64 range");
+    }
+    return static_cast<int64_t>(d);
+}
+
+Value minMaxImpl(const std::vector<Value>& args,
+                 bool findMax,
+                 const char* fnName,
+                 const SourceSpan& span) {
+    auto pickBetter = [&](const Value& best, const Value& cand) -> Value {
+        if (!best.isNumber() || !cand.isNumber()) {
+            throw DragonError(ErrorCategory::Runtime, span,
+                              std::string(fnName) + "() arguments must be numbers");
+        }
+        bool unordered = false;
+        int cmp = compareNumbers(cand, best, unordered);
+        if (unordered) {
+            throw DragonError(ErrorCategory::Runtime, span,
+                              std::string(fnName) + "() cannot compare NaN");
+        }
+        if (findMax) {
+            return (cmp > 0) ? cand : best;
+        }
+        return (cmp < 0) ? cand : best;
+    };
+
+    if (args.size() == 1) {
+        if (!args[0].isList()) {
+            throw DragonError(ErrorCategory::Runtime, span,
+                              std::string(fnName) + "() with 1 argument expects a list");
+        }
+        const auto& elems = *args[0].asList();
+        if (elems.empty()) {
+            throw DragonError(ErrorCategory::Runtime, span,
+                              std::string(fnName) + "() argument is an empty list");
+        }
+        Value best = elems[0];
+        if (!best.isNumber()) {
+            throw DragonError(ErrorCategory::Runtime, span,
+                              std::string(fnName) + "() list elements must be numbers");
+        }
+        for (size_t i = 1; i < elems.size(); ++i) {
+            best = pickBetter(best, elems[i]);
+        }
+        return best;
+    }
+    return pickBetter(args[0], args[1]);
+}
+
 } // namespace
 
 void registerStdlib(const std::shared_ptr<Environment>& globals) {
@@ -60,13 +114,7 @@ void registerStdlib(const std::shared_ptr<Environment>& globals) {
         const Value& v = args[0];
         if (v.isInt()) return v;
         if (v.isFloat()) {
-            double d = v.asFloat();
-            if (std::isnan(d) || std::isinf(d) ||
-                d < static_cast<double>(std::numeric_limits<int64_t>::min()) ||
-                d >= 9223372036854775808.0) {
-                throw DragonError(ErrorCategory::Runtime, span, "Float value out of int64 range");
-            }
-            return static_cast<int64_t>(d);
+            return doubleToInt64Checked(v.asFloat(), "int", span);
         }
         if (v.isBool()) return static_cast<int64_t>(v.asBool() ? 1 : 0);
         if (v.isString()) {
@@ -138,59 +186,11 @@ void registerStdlib(const std::shared_ptr<Environment>& globals) {
     });
 
     registerFn(globals, "min", 1, 2, [](Interpreter&, const std::vector<Value>& args, const SourceSpan& span) -> Value {
-        if (args.size() == 1) {
-            if (!args[0].isList()) {
-                throw DragonError(ErrorCategory::Runtime, span, "min() with 1 argument expects a list");
-            }
-            const auto& elems = *args[0].asList();
-            if (elems.empty()) {
-                throw DragonError(ErrorCategory::Runtime, span, "min() argument is an empty list");
-            }
-            Value best = elems[0];
-            if (!best.isNumber()) {
-                throw DragonError(ErrorCategory::Runtime, span, "min() list elements must be numbers");
-            }
-            for (size_t i = 1; i < elems.size(); ++i) {
-                if (!elems[i].isNumber()) {
-                    throw DragonError(ErrorCategory::Runtime, span, "min() list elements must be numbers");
-                }
-                if (elems[i].toDouble() < best.toDouble()) {
-                    best = elems[i];
-                }
-            }
-            return best;
-        }
-        double a = requireNumber(args[0], "min", span);
-        double b = requireNumber(args[1], "min", span);
-        return (a <= b) ? args[0] : args[1];
+        return minMaxImpl(args, false, "min", span);
     });
 
     registerFn(globals, "max", 1, 2, [](Interpreter&, const std::vector<Value>& args, const SourceSpan& span) -> Value {
-        if (args.size() == 1) {
-            if (!args[0].isList()) {
-                throw DragonError(ErrorCategory::Runtime, span, "max() with 1 argument expects a list");
-            }
-            const auto& elems = *args[0].asList();
-            if (elems.empty()) {
-                throw DragonError(ErrorCategory::Runtime, span, "max() argument is an empty list");
-            }
-            Value best = elems[0];
-            if (!best.isNumber()) {
-                throw DragonError(ErrorCategory::Runtime, span, "max() list elements must be numbers");
-            }
-            for (size_t i = 1; i < elems.size(); ++i) {
-                if (!elems[i].isNumber()) {
-                    throw DragonError(ErrorCategory::Runtime, span, "max() list elements must be numbers");
-                }
-                if (elems[i].toDouble() > best.toDouble()) {
-                    best = elems[i];
-                }
-            }
-            return best;
-        }
-        double a = requireNumber(args[0], "max", span);
-        double b = requireNumber(args[1], "max", span);
-        return (a >= b) ? args[0] : args[1];
+        return minMaxImpl(args, true, "max", span);
     });
 
     registerFn(globals, "sqrt", 1, 1, [](Interpreter&, const std::vector<Value>& args, const SourceSpan& span) -> Value {
@@ -208,21 +208,27 @@ void registerStdlib(const std::shared_ptr<Environment>& globals) {
     });
 
     registerFn(globals, "floor", 1, 1, [](Interpreter&, const std::vector<Value>& args, const SourceSpan& span) -> Value {
+        if (args[0].isInt()) return args[0];
         double x = requireNumber(args[0], "floor", span);
-        return static_cast<int64_t>(std::floor(x));
+        return doubleToInt64Checked(std::floor(x), "floor", span);
     });
 
     registerFn(globals, "ceil", 1, 1, [](Interpreter&, const std::vector<Value>& args, const SourceSpan& span) -> Value {
+        if (args[0].isInt()) return args[0];
         double x = requireNumber(args[0], "ceil", span);
-        return static_cast<int64_t>(std::ceil(x));
+        return doubleToInt64Checked(std::ceil(x), "ceil", span);
     });
 
     registerFn(globals, "push", 2, 2, [](Interpreter&, const std::vector<Value>& args, const SourceSpan& span) -> Value {
         if (!args[0].isList()) {
             throw DragonError(ErrorCategory::Runtime, span, "push() expects a list as first argument");
         }
-        args[0].asList()->push_back(args[1]);
-        return static_cast<int64_t>(args[0].asList()->size());
+        auto list = args[0].asList();
+        if (wouldCreateListCycle(list.get(), args[1])) {
+            throw DragonError(ErrorCategory::Runtime, span, "Cyclic list reference is not allowed in push()");
+        }
+        list->push_back(args[1]);
+        return static_cast<int64_t>(list->size());
     });
 
     registerFn(globals, "pop", 1, 1, [](Interpreter&, const std::vector<Value>& args, const SourceSpan& span) -> Value {
@@ -287,18 +293,22 @@ void registerStdlib(const std::shared_ptr<Environment>& globals) {
         auto result = std::make_shared<std::vector<Value>>();
         constexpr size_t kMaxRangeSize = 1000000;
         if (step > 0) {
-            for (int64_t i = start; i < stop; i += step) {
+            for (int64_t i = start; i < stop;) {
                 if (result->size() >= kMaxRangeSize) {
                     throw DragonError(ErrorCategory::Runtime, span, "range() exceeded maximum size (1000000)");
                 }
                 result->push_back(Value(i));
+                if (i > std::numeric_limits<int64_t>::max() - step) break;
+                i += step;
             }
         } else {
-            for (int64_t i = start; i > stop; i += step) {
+            for (int64_t i = start; i > stop;) {
                 if (result->size() >= kMaxRangeSize) {
                     throw DragonError(ErrorCategory::Runtime, span, "range() exceeded maximum size (1000000)");
                 }
                 result->push_back(Value(i));
+                if (i < std::numeric_limits<int64_t>::min() - step) break;
+                i += step;
             }
         }
         return Value(result);

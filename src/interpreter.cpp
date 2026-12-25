@@ -1,8 +1,10 @@
 #include "interpreter.h"
 
 #include "builtins.h"
+#include <algorithm>
 #include <iostream>
 #include <limits>
+#include <unordered_set>
 
 namespace dragon {
 
@@ -104,6 +106,7 @@ public:
     std::string name() const override { return name_; }
     size_t minArity() const override { return params_.size(); }
     size_t maxArity() const override { return params_.size(); }
+    const std::shared_ptr<Environment>& closure() const { return closure_; }
 
     Value call(Interpreter& interpreter,
                const std::vector<Value>& args,
@@ -156,7 +159,68 @@ Interpreter::~Interpreter() {
 std::shared_ptr<Environment> Interpreter::createEnv(std::shared_ptr<Environment> parent) {
     auto env = std::make_shared<Environment>(std::move(parent));
     allEnvs_.push_back(env);
+    if (allEnvs_.size() >= nextPruneSize_) {
+        pruneExpiredEnvs();
+    }
     return env;
+}
+
+void Interpreter::pruneExpiredEnvs() {
+    allEnvs_.erase(
+        std::remove_if(allEnvs_.begin(), allEnvs_.end(),
+                       [](const std::weak_ptr<Environment>& w) { return w.expired(); }),
+        allEnvs_.end());
+    nextPruneSize_ = std::max<size_t>(1024, allEnvs_.size() * 2);
+}
+
+void Interpreter::collectUnreachableCycles() {
+    if (!callStack_.empty() || env_ != globals_) {
+        return;
+    }
+    std::unordered_set<const Environment*> reachable;
+    std::vector<const Environment*> worklist;
+    std::unordered_set<const std::vector<Value>*> visitedLists;
+
+    auto markEnv = [&](const Environment* e) {
+        while (e && reachable.insert(e).second) {
+            worklist.push_back(e);
+            e = e->parent().get();
+        }
+    };
+
+    auto scanValue = [&](auto& self, const Value& v) -> void {
+        if (v.isCallable()) {
+            if (auto* uf = dynamic_cast<const UserFunction*>(v.asCallable().get())) {
+                markEnv(uf->closure().get());
+            }
+        } else if (v.isList()) {
+            const auto* listPtr = v.asList().get();
+            if (visitedLists.insert(listPtr).second) {
+                for (const auto& elem : *listPtr) {
+                    self(self, elem);
+                }
+            }
+        }
+    };
+
+    markEnv(globals_.get());
+    while (!worklist.empty()) {
+        const Environment* cur = worklist.back();
+        worklist.pop_back();
+        for (const auto& kv : cur->values()) {
+            scanValue(scanValue, kv.second);
+        }
+    }
+
+    for (auto& w : allEnvs_) {
+        if (auto e = w.lock()) {
+            if (reachable.find(e.get()) == reachable.end()) {
+                e->clear();
+            }
+        }
+    }
+    pruneExpiredEnvs();
+    nextCycleCollectSize_ = std::max<size_t>(2048, allEnvs_.size() * 2);
 }
 
 void Interpreter::runtimeError(const SourceSpan& span, const std::string& message) {
@@ -173,6 +237,12 @@ void Interpreter::countStep(const SourceSpan& span) {
 void Interpreter::execute(const Program& program, bool allowGlobalRedefine) {
     for (const auto& stmt : program.statements) {
         executeStmt(stmt.get(), allowGlobalRedefine);
+        if (allEnvs_.size() >= nextCycleCollectSize_ && callStack_.empty()) {
+            collectUnreachableCycles();
+        }
+    }
+    if (allEnvs_.size() >= nextPruneSize_ && callStack_.empty()) {
+        collectUnreachableCycles();
     }
 }
 
@@ -478,6 +548,9 @@ Value Interpreter::evalAssign(const AssignExpr* expr) {
         if (i < 0 || static_cast<size_t>(i) >= vec.size()) {
             runtimeError(idxExpr->span,
                          "List index " + std::to_string(i) + " out of bounds for length " + std::to_string(vec.size()));
+        }
+        if (wouldCreateListCycle(obj.asList().get(), val)) {
+            runtimeError(idxExpr->span, "Cyclic list reference is not allowed in index assignment");
         }
         vec[static_cast<size_t>(i)] = val;
         return val;

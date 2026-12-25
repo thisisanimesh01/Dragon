@@ -216,6 +216,7 @@ StmtPtr Parser::parseSayStmt() {
 }
 
 StmtPtr Parser::parseIfStmt() {
+    DepthGuard guard(*this, peek().span);
     SourceSpan span = previous().span;
     ExprPtr cond = parseExpression();
     skipNewlines();
@@ -339,6 +340,7 @@ ExprPtr Parser::parseAssignment() {
     ExprPtr left = parseLogicalOr();
     if (match(TokenType::EQUAL)) {
         SourceSpan eqSpan = previous().span;
+        DepthGuard guard(*this, eqSpan);
         skipNewlines();
         ExprPtr value = parseAssignment();
         return std::make_unique<AssignExpr>(eqSpan, std::move(left), std::move(value));
@@ -348,8 +350,13 @@ ExprPtr Parser::parseAssignment() {
 
 ExprPtr Parser::parseLogicalOr() {
     ExprPtr expr = parseLogicalAnd();
+    size_t chainDepth = 0;
     while (match(TokenType::OR_OR)) {
         SourceSpan opSpan = previous().span;
+        if (depth_ + (++chainDepth) >= maxDepth_) {
+            throw DragonError(ErrorCategory::Syntax, opSpan,
+                              "Maximum parser nesting depth (" + std::to_string(maxDepth_) + ") exceeded");
+        }
         skipNewlines();
         ExprPtr right = parseLogicalAnd();
         expr = std::make_unique<LogicalExpr>(opSpan, std::move(expr), "||", std::move(right));
@@ -359,8 +366,13 @@ ExprPtr Parser::parseLogicalOr() {
 
 ExprPtr Parser::parseLogicalAnd() {
     ExprPtr expr = parseEquality();
+    size_t chainDepth = 0;
     while (match(TokenType::AND_AND)) {
         SourceSpan opSpan = previous().span;
+        if (depth_ + (++chainDepth) >= maxDepth_) {
+            throw DragonError(ErrorCategory::Syntax, opSpan,
+                              "Maximum parser nesting depth (" + std::to_string(maxDepth_) + ") exceeded");
+        }
         skipNewlines();
         ExprPtr right = parseEquality();
         expr = std::make_unique<LogicalExpr>(opSpan, std::move(expr), "&&", std::move(right));
@@ -370,8 +382,13 @@ ExprPtr Parser::parseLogicalAnd() {
 
 ExprPtr Parser::parseEquality() {
     ExprPtr expr = parseComparison();
+    size_t chainDepth = 0;
     while (matchAny({TokenType::EQUAL_EQUAL, TokenType::BANG_EQUAL})) {
         Token opTok = previous();
+        if (depth_ + (++chainDepth) >= maxDepth_) {
+            throw DragonError(ErrorCategory::Syntax, opTok.span,
+                              "Maximum parser nesting depth (" + std::to_string(maxDepth_) + ") exceeded");
+        }
         skipNewlines();
         ExprPtr right = parseComparison();
         expr = std::make_unique<BinaryExpr>(opTok.span, std::move(expr), opTok.lexeme, std::move(right));
@@ -381,8 +398,13 @@ ExprPtr Parser::parseEquality() {
 
 ExprPtr Parser::parseComparison() {
     ExprPtr expr = parseTerm();
+    size_t chainDepth = 0;
     while (matchAny({TokenType::LESS, TokenType::LESS_EQUAL, TokenType::GREATER, TokenType::GREATER_EQUAL})) {
         Token opTok = previous();
+        if (depth_ + (++chainDepth) >= maxDepth_) {
+            throw DragonError(ErrorCategory::Syntax, opTok.span,
+                              "Maximum parser nesting depth (" + std::to_string(maxDepth_) + ") exceeded");
+        }
         skipNewlines();
         ExprPtr right = parseTerm();
         expr = std::make_unique<BinaryExpr>(opTok.span, std::move(expr), opTok.lexeme, std::move(right));
@@ -392,8 +414,13 @@ ExprPtr Parser::parseComparison() {
 
 ExprPtr Parser::parseTerm() {
     ExprPtr expr = parseFactor();
+    size_t chainDepth = 0;
     while (matchAny({TokenType::PLUS, TokenType::MINUS})) {
         Token opTok = previous();
+        if (depth_ + (++chainDepth) >= maxDepth_) {
+            throw DragonError(ErrorCategory::Syntax, opTok.span,
+                              "Maximum parser nesting depth (" + std::to_string(maxDepth_) + ") exceeded");
+        }
         skipNewlines();
         ExprPtr right = parseFactor();
         expr = std::make_unique<BinaryExpr>(opTok.span, std::move(expr), opTok.lexeme, std::move(right));
@@ -403,8 +430,13 @@ ExprPtr Parser::parseTerm() {
 
 ExprPtr Parser::parseFactor() {
     ExprPtr expr = parseUnary();
+    size_t chainDepth = 0;
     while (matchAny({TokenType::STAR, TokenType::SLASH, TokenType::PERCENT})) {
         Token opTok = previous();
+        if (depth_ + (++chainDepth) >= maxDepth_) {
+            throw DragonError(ErrorCategory::Syntax, opTok.span,
+                              "Maximum parser nesting depth (" + std::to_string(maxDepth_) + ") exceeded");
+        }
         skipNewlines();
         ExprPtr right = parseUnary();
         expr = std::make_unique<BinaryExpr>(opTok.span, std::move(expr), opTok.lexeme, std::move(right));
@@ -424,10 +456,15 @@ ExprPtr Parser::parseUnary() {
 
 ExprPtr Parser::parsePostfix() {
     ExprPtr expr = parsePrimary();
+    size_t chainDepth = 0;
 
     while (true) {
         if (match(TokenType::LPAREN)) {
             SourceSpan callSpan = previous().span;
+            if (depth_ + (++chainDepth) >= maxDepth_) {
+                throw DragonError(ErrorCategory::Syntax, callSpan,
+                                  "Maximum parser nesting depth (" + std::to_string(maxDepth_) + ") exceeded");
+            }
             std::vector<ExprPtr> args;
             if (!check(TokenType::RPAREN)) {
                 do {
@@ -438,6 +475,10 @@ ExprPtr Parser::parsePostfix() {
             expr = std::make_unique<CallExpr>(callSpan, std::move(expr), std::move(args));
         } else if (match(TokenType::LBRACKET)) {
             SourceSpan idxSpan = previous().span;
+            if (depth_ + (++chainDepth) >= maxDepth_) {
+                throw DragonError(ErrorCategory::Syntax, idxSpan,
+                                  "Maximum parser nesting depth (" + std::to_string(maxDepth_) + ") exceeded");
+            }
             ExprPtr indexExpr = parseExpression();
             consume(TokenType::RBRACKET, "Expected ']' after index");
             expr = std::make_unique<IndexExpr>(idxSpan, std::move(expr), std::move(indexExpr));

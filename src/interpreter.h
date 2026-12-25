@@ -35,10 +35,14 @@ private:
     std::shared_ptr<Environment> globals_;
     std::shared_ptr<Environment> env_;
     std::vector<std::weak_ptr<Environment>> allEnvs_;
+    size_t nextPruneSize_ = 1024;
+    size_t nextCycleCollectSize_ = 2048;
     std::vector<std::string> callStack_;
     size_t steps_ = 0;
 
     std::shared_ptr<Environment> createEnv(std::shared_ptr<Environment> parent);
+    void pruneExpiredEnvs();
+    void collectUnreachableCycles();
 
     void countStep(const SourceSpan& span);
     void executeStmt(const Stmt* stmt, bool allowRedefine);

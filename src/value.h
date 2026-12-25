@@ -74,6 +74,12 @@ struct Value {
     bool equals(const Value& other) const;
 };
 
+// Exact numeric comparison: returns -1, 0, or 1; sets unordered=true if either is NaN.
+int compareNumbers(const Value& a, const Value& b, bool& unordered);
+
+// Returns true if storing `candidate` inside `targetList` would create a cycle.
+bool wouldCreateListCycle(const std::vector<Value>* targetList, const Value& candidate);
+
 class BuiltinFunction : public Callable {
 public:
     using NativeFn = std::function<Value(Interpreter&, const std::vector<Value>&, const SourceSpan&)>;

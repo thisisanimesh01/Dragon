@@ -284,8 +284,8 @@ int main(int argc, char* argv[]) {
             continue;
         }
         if (arg == "--max-depth") {
-            if (i + 1 >= argc || !parseSizeArg(argv[++i], maxDepth) || maxDepth == 0) {
-                std::cerr << "Invalid value for --max-depth (must be positive integer)\n";
+            if (i + 1 >= argc || !parseSizeArg(argv[++i], maxDepth) || maxDepth == 0 || maxDepth > 1024) {
+                std::cerr << "Invalid value for --max-depth (must be integer in 1..1024)\n";
                 return 1;
             }
             runtimeConfig.maxCallDepth = maxDepth;

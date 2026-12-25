@@ -21,6 +21,7 @@ public:
     void clear();
 
     std::shared_ptr<Environment> parent() const { return parent_; }
+    const std::unordered_map<std::string, Value>& values() const { return values_; }
 
 private:
     std::shared_ptr<Environment> parent_;
