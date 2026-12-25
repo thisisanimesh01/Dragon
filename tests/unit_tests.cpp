@@ -773,6 +773,152 @@ TEST_CASE(dragon20_21_22_23_debugger_profiler_fmt_lint_lsp) {
     require(symResp.find("\"result\":[]") != std::string::npos, "LSP crashed on invalid syntax");
 }
 
+// -------------------- L. FINAL STABILIZATION REGRESSION TESTS --------------------
+
+TEST_CASE(stabilization_gc_closed_upvalues_bound_methods_and_hof) {
+    // Nested closures captured in closed upvalues + bound struct methods + std/collections map
+    std::string code =
+        "import \"std/collections\" as col\n"
+        "struct Acc {\n"
+        "    cb\n"
+        "    def run(x) { return this.cb(x) }\n"
+        "}\n"
+        "def makeNested(base) {\n"
+        "    let inner = fn(y) => base + y\n"
+        "    return fn(z) => inner(z) * 2\n"
+        "}\n"
+        "let i = 0\n"
+        "let last = 0\n"
+        "while i < 1500 {\n"
+        "    let f = makeNested(i)\n"
+        "    let acc = Acc(f)\n"
+        "    let res = col.map([1, 2], fn(k) => acc.run(k))\n"
+        "    last = res[1]\n"
+        "    i += 1\n"
+        "}\n"
+        "say last\n";
+
+    std::string treeOut = runCode(code);
+    std::string vmOut = runVmCode(code);
+    require(treeOut == vmOut && treeOut == "3002\n", "GC nested/bound/HOF failed: " + vmOut);
+}
+
+TEST_CASE(stabilization_exception_semantics_parity) {
+    const std::vector<std::string> excPrograms = {
+        // try/finally without catch
+        "let log = []\n"
+        "def f() {\n"
+        "    try { return 42 } finally { push(log, \"fin\") }\n"
+        "}\n"
+        "say f()\n"
+        "say log\n",
+
+        // return inside catch with finally
+        "let log = []\n"
+        "def f() {\n"
+        "    try { throw \"e\" } catch e { push(log, e)\n return 99 } finally { push(log, \"fin\") }\n"
+        "}\n"
+        "say f()\n"
+        "say log\n",
+
+        // break and continue inside try/finally
+        "let log = []\n"
+        "let i = 0\n"
+        "while i < 4 {\n"
+        "    i += 1\n"
+        "    try {\n"
+        "        if i == 2 { continue }\n"
+        "        if i == 4 { break }\n"
+        "        push(log, i)\n"
+        "    } finally {\n"
+        "        push(log, \"f\" + str(i))\n"
+        "    }\n"
+        "}\n"
+        "say log\n",
+
+        // exception thrown inside catch caught by outer handler after inner finally
+        "let log = []\n"
+        "try {\n"
+        "    try {\n"
+        "        throw \"inner\"\n"
+        "    } catch e {\n"
+        "        push(log, e)\n"
+        "        throw \"from_catch\"\n"
+        "    } finally {\n"
+        "        push(log, \"inner_fin\")\n"
+        "    }\n"
+        "} catch outer {\n"
+        "    push(log, outer)\n"
+        "}\n"
+        "say log\n",
+
+        // cross-function unwinding + try/finally rethrow
+        "let log = []\n"
+        "def boom() {\n"
+        "    try { throw \"x\" } finally { push(log, \"boom_fin\") }\n"
+        "}\n"
+        "try { boom() } catch e { push(log, \"caught:\" + e) }\n"
+        "say log\n",
+    };
+
+    for (size_t i = 0; i < excPrograms.size(); ++i) {
+        std::string treeOut = runCode(excPrograms[i]);
+        std::string vmOut = runVmCode(excPrograms[i]);
+        require(treeOut == vmOut,
+                "Exception parity mismatch #" + std::to_string(i) +
+                "\nTree:\n" + treeOut + "\nVM:\n" + vmOut);
+    }
+}
+
+TEST_CASE(stabilization_bytecode_verifier_rejects_malformed) {
+    auto prog = parse(tokenize("let x = 10\nsay x\n", "v.drn"));
+    BytecodeCompiler compiler;
+    BytecodeModule base = compiler.compile(prog, "v.drn");
+
+    // 1. Invalid opcode
+    {
+        BytecodeModule m = base;
+        m.protos[0].chunk.code[0] = 250;
+        requireThrows<DragonError>([&]() { verifyBytecodeModule(m); }, "invalid opcode");
+    }
+    // 2. Out-of-bounds constant index
+    {
+        BytecodeModule m = base;
+        m.protos[0].chunk.code[1] = 0xFF;
+        m.protos[0].chunk.code[2] = 0xFF;
+        requireThrows<DragonError>([&]() { verifyBytecodeModule(m); }, "oob constant");
+    }
+    // 3. Jump out of bounds
+    {
+        BytecodeModule m = base;
+        m.protos[0].chunk.code.insert(m.protos[0].chunk.code.begin(), {static_cast<uint8_t>(OpCode::OP_JUMP), 0xFF, 0x0F});
+        m.protos[0].chunk.spans.insert(m.protos[0].chunk.spans.begin(), 3, SourceSpan{});
+        requireThrows<DragonError>([&]() { verifyBytecodeModule(m); }, "oob jump");
+    }
+    // 4. Mid-instruction jump target
+    {
+        BytecodeModule m = base;
+        // OP_CONSTANT is 3 bytes (0, 1, 2). Jumping by offset 1 from a 3-byte OP_JUMP at 0 lands at IP=4 (inside OP_CONSTANT operand!)
+        BytecodeModule mj;
+        FunctionProto fp;
+        fp.name = "bad_jump";
+        fp.chunk.constants.push_back(Value(int64_t(1)));
+        fp.chunk.write(static_cast<uint8_t>(OpCode::OP_JUMP), SourceSpan{});
+        fp.chunk.writeUint16(1, SourceSpan{}); // target = 3 + 1 = 4 (mid-instruction!)
+        fp.chunk.write(static_cast<uint8_t>(OpCode::OP_CONSTANT), SourceSpan{});
+        fp.chunk.writeUint16(0, SourceSpan{});
+        fp.chunk.write(static_cast<uint8_t>(OpCode::OP_RETURN), SourceSpan{});
+        mj.protos.push_back(std::move(fp));
+        requireThrows<DragonError>([&]() { verifyBytecodeModule(mj); }, "mid-instruction jump");
+    }
+    // 5. Trailing data after valid serialized payload
+    {
+        auto bytes = serializeBytecode(base);
+        bytes.push_back(0x00);
+        requireThrows<DragonError>([&]() { deserializeBytecode(bytes); }, "trailing data");
+    }
+}
+
 } // namespace
 
 int main() {

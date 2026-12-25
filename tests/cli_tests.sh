@@ -20,8 +20,9 @@ echo "[CLI] Testing --check, --dump-tokens, --dump-ast, --dump-bytecode..."
 "$DRAGON_BIN" --dump-ast examples/hello.drn | grep -q "LetStmt(hero)"
 "$DRAGON_BIN" --dump-bytecode examples/hello.drn | grep -q "OP_DEFINE_GLOBAL"
 
-echo "[CLI] Testing fmt --check, lint, and --profile..."
+echo "[CLI] Testing fmt --check, fmt --stdin, lint, and --profile..."
 "$DRAGON_BIN" fmt --check examples/factorial.drn
+printf "if true{\nsay 1\n}\n" | "$DRAGON_BIN" fmt --stdin | grep -q "    say 1"
 "$DRAGON_BIN" lint examples/factorial.drn >/dev/null
 "$DRAGON_BIN" --profile examples/factorial.drn >/dev/null 2>&1
 

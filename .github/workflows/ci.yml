@@ -68,6 +68,26 @@ jobs:
           set -e
           test "$code" -eq 5
 
+  windows-msvc:
+    name: windows-latest (MSVC / Release)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure CMake
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Run unit and fuzz tests
+        run: |
+          ./build/Release/dragon_unit_tests.exe
+          ./build/Release/dragon_fuzz_smoke.exe
+          ./build/Release/dragon.exe --engine=tree examples/ecosystem_demo.drn
+          ./build/Release/dragon.exe --engine=vm examples/ecosystem_demo.drn
+
   sanitizers:
     name: Linux Clang ASan + UBSan + LSan
     runs-on: ubuntu-latest
@@ -86,3 +106,27 @@ jobs:
 
       - name: Run CTest with Sanitizers (including fuzz_smoke)
         run: ctest --test-dir build-asan --output-on-failure
+
+  vscode-extension:
+    name: VS Code Extension (Syntax & VSIX)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Validate extension.js syntax and package VSIX
+        working-directory: editors/vscode
+        run: |
+          node --check extension.js
+          npx --yes @vscode/vsce package --allow-missing-repository -o dragon-language-0.2.0.vsix
+
+      - name: Upload VSIX artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dragon-vscode-vsix
+          path: editors/vscode/dragon-language-0.2.0.vsix

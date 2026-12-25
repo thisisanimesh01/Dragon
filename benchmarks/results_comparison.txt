@@ -3,10 +3,10 @@ Platform: macOS-27.2.1-arm64-arm-64bit-Mach-O (arm64)
 
 Workload                 Tree (ms)     VM (ms)   Speedup
 ---------------------------------------------------------
-startup_hello                 3.74        3.92     0.95x
-loop_arithmetic_50k         150.81       48.34     3.12x
-fib_recursive_22           3084.05       30.65   100.62x
-list_ops_5k                  21.00       12.50     1.68x
-prime_sieve_1500            110.64       12.48     8.87x
+startup_hello                 3.72        3.91     0.95x
+loop_arithmetic_50k         149.41       47.96     3.12x
+fib_recursive_22           3064.83       29.61   103.51x
+list_ops_5k                  19.25       12.83     1.50x
+prime_sieve_1500            106.35       11.97     8.88x
 
-Python3 reference: fib_recursive_22=24.83 ms, loop_arithmetic_50k=29.33 ms
+Python3 reference: fib_recursive_22=23.87 ms, loop_arithmetic_50k=28.41 ms
