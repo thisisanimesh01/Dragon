@@ -1,0 +1,90 @@
+name: Dragon CI
+
+on:
+  push:
+    branches: [ main, "engineering/**" ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: ${{ matrix.os }} (${{ matrix.compiler }} / ${{ matrix.build_type }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            compiler: gcc
+            cc: gcc
+            cxx: g++
+            build_type: Release
+          - os: ubuntu-latest
+            compiler: gcc
+            cc: gcc
+            cxx: g++
+            build_type: Debug
+          - os: ubuntu-latest
+            compiler: clang
+            cc: clang
+            cxx: clang++
+            build_type: Release
+          - os: macos-latest
+            compiler: clang
+            cc: clang
+            cxx: clang++
+            build_type: Release
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure CMake
+        env:
+          CC: ${{ matrix.cc }}
+          CXX: ${{ matrix.cxx }}
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Run CTest (unit + CLI integration tests)
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Validate example programs
+        run: |
+          ./build/dragon examples/hello.drn
+          ./build/dragon examples/arithmetic.drn
+          ./build/dragon examples/control_flow.drn
+          ./build/dragon examples/factorial.drn
+          ./build/dragon examples/fibonacci.drn
+          ./build/dragon examples/primes.drn
+          ./build/dragon examples/lists_sorting_search.drn
+          printf "Dragon\n" | ./build/dragon examples/interactive_input.drn
+          set +e
+          ./build/dragon examples/error_demo.drn
+          code=$?
+          set -e
+          test "$code" -eq 5
+
+  sanitizers:
+    name: Linux Clang ASan + UBSan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure CMake with Sanitizers
+        env:
+          CC: clang
+          CXX: clang++
+        run: cmake -S . -B build-asan -DCMAKE_BUILD_TYPE=Debug -DDRAGON_ENABLE_SANITIZERS=ON
+
+      - name: Build
+        run: cmake --build build-asan --parallel
+
+      - name: Run CTest with Sanitizers
+        run: ctest --test-dir build-asan --output-on-failure
