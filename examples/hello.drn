@@ -3,14 +3,17 @@ let age = "1000"
 let power = "fire and wisdom"
 let world = "mystical lands"
 
-say "In the heart of " 
+say "In the heart of "
 say world
 say "lives the ancient "
 say hero
-say ", born " 
-say age 
-say " years ago, breathing " 
+say ", born "
+say age
+say " years ago, breathing "
 say power
 say "."
 
 say "Legends whisper his name..."
+
+let a = 5 + 4
+say a

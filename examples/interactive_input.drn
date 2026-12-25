@@ -1,0 +1,7 @@
+// Interactive input example
+let name = input("Enter your name: ")
+if name == null || name == "" {
+    say "Hello, traveler!"
+} else {
+    say "Welcome, " + name + "!"
+}

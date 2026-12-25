@@ -1,0 +1,26 @@
+// Recursive and iterative Fibonacci
+def fibRec(n) {
+    if n <= 1 {
+        return n
+    }
+    return fibRec(n - 1) + fibRec(n - 2)
+}
+
+def fibIter(n) {
+    if n <= 1 {
+        return n
+    }
+    let a = 0
+    let b = 1
+    let i = 2
+    while i <= n {
+        let next = a + b
+        a = b
+        b = next
+        i = i + 1
+    }
+    return b
+}
+
+say "fibRec(10)  = " + str(fibRec(10))
+say "fibIter(30) = " + str(fibIter(30))

@@ -1,0 +1,7 @@
+// Intentional runtime error for diagnostic demonstration
+def divide(a, b) {
+    return a / b
+}
+
+let result = divide(10, 0)
+say result

@@ -1,75 +1,435 @@
 #include "lexer.h"
+
 #include <cctype>
+#include <sstream>
+#include <unordered_map>
 
-static bool isKeyword(const std::string& word) {          // Function to check if a word is a keyword
+namespace dragon {
 
-    //keywords in Dragon language :
-    return word == "say" || word == "let" || word == "if";         
+namespace {
+
+bool isAsciiAlpha(char c) {
+    unsigned char uc = static_cast<unsigned char>(c);
+    return (uc >= 'a' && uc <= 'z') || (uc >= 'A' && uc <= 'Z');
 }
 
-std::vector<Token> tokenize(const std::string& code) {     // Function to tokenize the input code string
-    std::vector<Token> tokens;
-    size_t i = 0;
-    while (i < code.size()) {
-        char c = code[i];
+bool isAsciiDigit(char c) {
+    unsigned char uc = static_cast<unsigned char>(c);
+    return uc >= '0' && uc <= '9';
+}
 
-        if (isspace(c)) {                                 // Skip whitespace characters
-            i++;
-            continue;
-        }
+bool isIdentStart(char c) {
+    return isAsciiAlpha(c) || c == '_';
+}
 
-        if (isalpha(c)) {                                 // If the character is an alphabet, it could be a keyword or identifier
-            size_t start = i;
-            while (i < code.size() && (isalnum(code[i]) || code[i] == '_')) {
-                i++;
-            }
-            std::string word = code.substr(start, i - start);
-            Token token;
-            token.type = isKeyword(word) ? TokenType::KEYWORD : TokenType::IDENTIFIER;
-            token.value = word;
-            tokens.push_back(token);
-            continue;
-        }
+bool isIdentContinue(char c) {
+    return isAsciiAlpha(c) || isAsciiDigit(c) || c == '_';
+}
 
-        if (c == '"') {                                   // If the character is a double quote, it indicates the start of a string literal
-            i++;
-            size_t start = i;
-            while (i < code.size() && code[i] != '"') {
-                i++;
-            }
-            if (i >= code.size()) {
-                throw std::runtime_error("Unterminated string literal");    // Error handling for unterminated string literal
-            }
-            std::string str = code.substr(start, i - start);
-            i++;
-            tokens.push_back({TokenType::STRING, str});                // make a token for the string literal
-            continue; 
-        }
+TokenType keywordOrIdentifier(const std::string& word) {
+    static const std::unordered_map<std::string, TokenType> keywords = {
+        {"let", TokenType::KW_LET},
+        {"say", TokenType::KW_SAY},
+        {"if", TokenType::KW_IF},
+        {"else", TokenType::KW_ELSE},
+        {"while", TokenType::KW_WHILE},
+        {"for", TokenType::KW_FOR},
+        {"in", TokenType::KW_IN},
+        {"def", TokenType::KW_DEF},
+        {"return", TokenType::KW_RETURN},
+        {"break", TokenType::KW_BREAK},
+        {"continue", TokenType::KW_CONTINUE},
+        {"true", TokenType::KW_TRUE},
+        {"false", TokenType::KW_FALSE},
+        {"null", TokenType::KW_NULL},
+    };
+    auto it = keywords.find(word);
+    return it != keywords.end() ? it->second : TokenType::IDENTIFIER;
+}
 
-        if (isdigit(c)) {                                   // If the character is a digit, it indicates the start of a number
-            size_t start = i;
-            while (i < code.size() && isdigit(code[i])) {
-                i++;
-            }
-            tokens.push_back({TokenType::NUMBER, code.substr(start, i - start)});      // make a token for the number
-            continue;
-        }
+} // namespace
 
-        switch (c) {                                       // Handle single-character tokens
-            case '=': tokens.push_back({TokenType::EQUAL, "="}); break;                      
-            case '+': tokens.push_back({TokenType::OPERATOR, "+"}); break;
-            case '-': tokens.push_back({TokenType::OPERATOR, "-"}); break;
-            case '*': tokens.push_back({TokenType::OPERATOR, "*"}); break;
-            case '/': tokens.push_back({TokenType::OPERATOR, "/"}); break;
-            case '(': tokens.push_back({TokenType::LPAREN, "("}); break;
-            case ')': tokens.push_back({TokenType::RPAREN, ")"}); break;
-            case '{': tokens.push_back({TokenType::LBRACE, "{"}); break;
-            case '}': tokens.push_back({TokenType::RBRACE, "}"}); break;
-            case ',': tokens.push_back({TokenType::COMMA, ","}); break;
-            default: break;
-        }
-        i++;
+std::string tokenTypeName(TokenType type) {
+    switch (type) {
+        case TokenType::KW_LET: return "KW_LET";
+        case TokenType::KW_SAY: return "KW_SAY";
+        case TokenType::KW_IF: return "KW_IF";
+        case TokenType::KW_ELSE: return "KW_ELSE";
+        case TokenType::KW_WHILE: return "KW_WHILE";
+        case TokenType::KW_FOR: return "KW_FOR";
+        case TokenType::KW_IN: return "KW_IN";
+        case TokenType::KW_DEF: return "KW_DEF";
+        case TokenType::KW_RETURN: return "KW_RETURN";
+        case TokenType::KW_BREAK: return "KW_BREAK";
+        case TokenType::KW_CONTINUE: return "KW_CONTINUE";
+        case TokenType::KW_TRUE: return "KW_TRUE";
+        case TokenType::KW_FALSE: return "KW_FALSE";
+        case TokenType::KW_NULL: return "KW_NULL";
+        case TokenType::IDENTIFIER: return "IDENTIFIER";
+        case TokenType::INT_LITERAL: return "INT_LITERAL";
+        case TokenType::FLOAT_LITERAL: return "FLOAT_LITERAL";
+        case TokenType::STRING_LITERAL: return "STRING_LITERAL";
+        case TokenType::PLUS: return "PLUS";
+        case TokenType::MINUS: return "MINUS";
+        case TokenType::STAR: return "STAR";
+        case TokenType::SLASH: return "SLASH";
+        case TokenType::PERCENT: return "PERCENT";
+        case TokenType::EQUAL: return "EQUAL";
+        case TokenType::EQUAL_EQUAL: return "EQUAL_EQUAL";
+        case TokenType::BANG: return "BANG";
+        case TokenType::BANG_EQUAL: return "BANG_EQUAL";
+        case TokenType::LESS: return "LESS";
+        case TokenType::LESS_EQUAL: return "LESS_EQUAL";
+        case TokenType::GREATER: return "GREATER";
+        case TokenType::GREATER_EQUAL: return "GREATER_EQUAL";
+        case TokenType::AND_AND: return "AND_AND";
+        case TokenType::OR_OR: return "OR_OR";
+        case TokenType::LPAREN: return "LPAREN";
+        case TokenType::RPAREN: return "RPAREN";
+        case TokenType::LBRACE: return "LBRACE";
+        case TokenType::RBRACE: return "RBRACE";
+        case TokenType::LBRACKET: return "LBRACKET";
+        case TokenType::RBRACKET: return "RBRACKET";
+        case TokenType::COMMA: return "COMMA";
+        case TokenType::SEMICOLON: return "SEMICOLON";
+        case TokenType::NEWLINE: return "NEWLINE";
+        case TokenType::END_OF_FILE: return "END_OF_FILE";
     }
-    tokens.push_back({TokenType::END_OF_FILE, ""});              // Add an end-of-file token to indicate the end of the input
-    return tokens;                                               // Return the vector of tokens
-}     
+    return "UNKNOWN";
+}
+
+std::string formatTokens(const std::vector<Token>& tokens) {
+    std::ostringstream out;
+    for (const auto& tok : tokens) {
+        out << tok.span.line << ":" << tok.span.column << "\t"
+            << tokenTypeName(tok.type);
+        if (!tok.lexeme.empty() && tok.type != TokenType::NEWLINE) {
+            out << "\t" << tok.lexeme;
+        }
+        out << "\n";
+    }
+    return out.str();
+}
+
+Lexer::Lexer(std::string source, std::string filename)
+    : source_(std::move(source)), filename_(std::move(filename)) {}
+
+bool Lexer::isAtEnd() const {
+    return pos_ >= source_.size();
+}
+
+char Lexer::peek() const {
+    return isAtEnd() ? '\0' : source_[pos_];
+}
+
+char Lexer::peekNext() const {
+    return (pos_ + 1 >= source_.size()) ? '\0' : source_[pos_ + 1];
+}
+
+char Lexer::advance() {
+    char c = source_[pos_++];
+    if (c == '\n') {
+        line_++;
+        col_ = 1;
+    } else {
+        col_++;
+    }
+    return c;
+}
+
+SourceSpan Lexer::makeSpan(size_t startOffset, size_t startLine, size_t startCol) const {
+    return SourceSpan{filename_, startLine, startCol, startOffset, pos_};
+}
+
+void Lexer::skipHorizontalWhitespace() {
+    while (!isAtEnd()) {
+        char c = peek();
+        if (c == ' ' || c == '\t' || c == '\r') {
+            advance();
+        } else {
+            break;
+        }
+    }
+}
+
+void Lexer::skipLineComment() {
+    while (!isAtEnd() && peek() != '\n') {
+        advance();
+    }
+}
+
+Token Lexer::scanIdentifierOrKeyword() {
+    size_t startOffset = pos_;
+    size_t startLine = line_;
+    size_t startCol = col_;
+    while (!isAtEnd() && isIdentContinue(peek())) {
+        advance();
+    }
+    std::string word = source_.substr(startOffset, pos_ - startOffset);
+    TokenType type = keywordOrIdentifier(word);
+    return Token{type, word, makeSpan(startOffset, startLine, startCol)};
+}
+
+Token Lexer::scanNumber() {
+    size_t startOffset = pos_;
+    size_t startLine = line_;
+    size_t startCol = col_;
+
+    while (!isAtEnd() && isAsciiDigit(peek())) {
+        advance();
+    }
+
+    bool isFloat = false;
+    if (peek() == '.') {
+        if (!isAsciiDigit(peekNext())) {
+            advance(); // consume '.'
+            throw DragonError(ErrorCategory::Lexical,
+                              makeSpan(startOffset, startLine, startCol),
+                              "Malformed numeric literal: expected digit after '.'");
+        }
+        isFloat = true;
+        advance(); // consume '.'
+        while (!isAtEnd() && isAsciiDigit(peek())) {
+            advance();
+        }
+        if (peek() == '.') {
+            advance();
+            throw DragonError(ErrorCategory::Lexical,
+                              makeSpan(startOffset, startLine, startCol),
+                              "Malformed numeric literal: multiple decimal points");
+        }
+    }
+
+    if (!isAtEnd() && isIdentStart(peek())) {
+        advance();
+        throw DragonError(ErrorCategory::Lexical,
+                          makeSpan(startOffset, startLine, startCol),
+                          "Malformed numeric literal: unexpected identifier suffix");
+    }
+
+    std::string text = source_.substr(startOffset, pos_ - startOffset);
+    return Token{isFloat ? TokenType::FLOAT_LITERAL : TokenType::INT_LITERAL,
+                 text,
+                 makeSpan(startOffset, startLine, startCol)};
+}
+
+Token Lexer::scanString() {
+    size_t startOffset = pos_;
+    size_t startLine = line_;
+    size_t startCol = col_;
+
+    advance(); // opening '"'
+    std::string value;
+
+    while (!isAtEnd()) {
+        char c = peek();
+        if (c == '"') {
+            advance(); // closing '"'
+            return Token{TokenType::STRING_LITERAL, value,
+                         makeSpan(startOffset, startLine, startCol)};
+        }
+        if (c == '\n') {
+            throw DragonError(ErrorCategory::Lexical,
+                              makeSpan(startOffset, startLine, startCol),
+                              "Unterminated string literal");
+        }
+        if (c == '\\') {
+            size_t escOffset = pos_;
+            size_t escLine = line_;
+            size_t escCol = col_;
+            advance(); // consume '\'
+            if (isAtEnd()) {
+                throw DragonError(ErrorCategory::Lexical,
+                                  makeSpan(startOffset, startLine, startCol),
+                                  "Unterminated string literal");
+            }
+            char esc = advance();
+            switch (esc) {
+                case 'n': value.push_back('\n'); break;
+                case 't': value.push_back('\t'); break;
+                case 'r': value.push_back('\r'); break;
+                case '\\': value.push_back('\\'); break;
+                case '"': value.push_back('"'); break;
+                case '0': value.push_back('\0'); break;
+                default:
+                    throw DragonError(ErrorCategory::Lexical,
+                                      makeSpan(escOffset, escLine, escCol),
+                                      std::string("Invalid escape sequence '\\") + esc + "'");
+            }
+            continue;
+        }
+        value.push_back(advance());
+    }
+
+    throw DragonError(ErrorCategory::Lexical,
+                      makeSpan(startOffset, startLine, startCol),
+                      "Unterminated string literal");
+}
+
+std::vector<Token> Lexer::tokenize() {
+    std::vector<Token> tokens;
+
+    while (!isAtEnd()) {
+        skipHorizontalWhitespace();
+        if (isAtEnd()) {
+            break;
+        }
+
+        char c = peek();
+
+        if (c == '#') {
+            skipLineComment();
+            continue;
+        }
+        if (c == '/' && peekNext() == '/') {
+            skipLineComment();
+            continue;
+        }
+
+        if (c == '\n') {
+            size_t startOffset = pos_;
+            size_t startLine = line_;
+            size_t startCol = col_;
+            advance();
+            if (parenBracketDepth_ == 0) {
+                tokens.push_back(Token{TokenType::NEWLINE, "\\n",
+                                       makeSpan(startOffset, startLine, startCol)});
+            }
+            continue;
+        }
+
+        if (isIdentStart(c)) {
+            tokens.push_back(scanIdentifierOrKeyword());
+            continue;
+        }
+
+        if (isAsciiDigit(c)) {
+            tokens.push_back(scanNumber());
+            continue;
+        }
+
+        if (c == '"') {
+            tokens.push_back(scanString());
+            continue;
+        }
+
+        size_t startOffset = pos_;
+        size_t startLine = line_;
+        size_t startCol = col_;
+        advance();
+
+        switch (c) {
+            case '+':
+                tokens.push_back(Token{TokenType::PLUS, "+", makeSpan(startOffset, startLine, startCol)});
+                break;
+            case '-':
+                tokens.push_back(Token{TokenType::MINUS, "-", makeSpan(startOffset, startLine, startCol)});
+                break;
+            case '*':
+                tokens.push_back(Token{TokenType::STAR, "*", makeSpan(startOffset, startLine, startCol)});
+                break;
+            case '/':
+                tokens.push_back(Token{TokenType::SLASH, "/", makeSpan(startOffset, startLine, startCol)});
+                break;
+            case '%':
+                tokens.push_back(Token{TokenType::PERCENT, "%", makeSpan(startOffset, startLine, startCol)});
+                break;
+            case '(':
+                parenBracketDepth_++;
+                tokens.push_back(Token{TokenType::LPAREN, "(", makeSpan(startOffset, startLine, startCol)});
+                break;
+            case ')':
+                if (parenBracketDepth_ > 0) parenBracketDepth_--;
+                tokens.push_back(Token{TokenType::RPAREN, ")", makeSpan(startOffset, startLine, startCol)});
+                break;
+            case '{':
+                tokens.push_back(Token{TokenType::LBRACE, "{", makeSpan(startOffset, startLine, startCol)});
+                break;
+            case '}':
+                tokens.push_back(Token{TokenType::RBRACE, "}", makeSpan(startOffset, startLine, startCol)});
+                break;
+            case '[':
+                parenBracketDepth_++;
+                tokens.push_back(Token{TokenType::LBRACKET, "[", makeSpan(startOffset, startLine, startCol)});
+                break;
+            case ']':
+                if (parenBracketDepth_ > 0) parenBracketDepth_--;
+                tokens.push_back(Token{TokenType::RBRACKET, "]", makeSpan(startOffset, startLine, startCol)});
+                break;
+            case ',':
+                tokens.push_back(Token{TokenType::COMMA, ",", makeSpan(startOffset, startLine, startCol)});
+                break;
+            case ';':
+                tokens.push_back(Token{TokenType::SEMICOLON, ";", makeSpan(startOffset, startLine, startCol)});
+                break;
+            case '=':
+                if (peek() == '=') {
+                    advance();
+                    tokens.push_back(Token{TokenType::EQUAL_EQUAL, "==", makeSpan(startOffset, startLine, startCol)});
+                } else {
+                    tokens.push_back(Token{TokenType::EQUAL, "=", makeSpan(startOffset, startLine, startCol)});
+                }
+                break;
+            case '!':
+                if (peek() == '=') {
+                    advance();
+                    tokens.push_back(Token{TokenType::BANG_EQUAL, "!=", makeSpan(startOffset, startLine, startCol)});
+                } else {
+                    tokens.push_back(Token{TokenType::BANG, "!", makeSpan(startOffset, startLine, startCol)});
+                }
+                break;
+            case '<':
+                if (peek() == '=') {
+                    advance();
+                    tokens.push_back(Token{TokenType::LESS_EQUAL, "<=", makeSpan(startOffset, startLine, startCol)});
+                } else {
+                    tokens.push_back(Token{TokenType::LESS, "<", makeSpan(startOffset, startLine, startCol)});
+                }
+                break;
+            case '>':
+                if (peek() == '=') {
+                    advance();
+                    tokens.push_back(Token{TokenType::GREATER_EQUAL, ">=", makeSpan(startOffset, startLine, startCol)});
+                } else {
+                    tokens.push_back(Token{TokenType::GREATER, ">", makeSpan(startOffset, startLine, startCol)});
+                }
+                break;
+            case '&':
+                if (peek() == '&') {
+                    advance();
+                    tokens.push_back(Token{TokenType::AND_AND, "&&", makeSpan(startOffset, startLine, startCol)});
+                } else {
+                    throw DragonError(ErrorCategory::Lexical,
+                                      makeSpan(startOffset, startLine, startCol),
+                                      "Unexpected character '&' (did you mean '&&'?)");
+                }
+                break;
+            case '|':
+                if (peek() == '|') {
+                    advance();
+                    tokens.push_back(Token{TokenType::OR_OR, "||", makeSpan(startOffset, startLine, startCol)});
+                } else {
+                    throw DragonError(ErrorCategory::Lexical,
+                                      makeSpan(startOffset, startLine, startCol),
+                                      "Unexpected character '|' (did you mean '||'?)");
+                }
+                break;
+            default: {
+                std::string charDesc(1, c);
+                throw DragonError(ErrorCategory::Lexical,
+                                  makeSpan(startOffset, startLine, startCol),
+                                  "Unrecognized character '" + charDesc + "'");
+            }
+        }
+    }
+
+    tokens.push_back(Token{TokenType::END_OF_FILE, "", SourceSpan{filename_, line_, col_, pos_, pos_}});
+    return tokens;
+}
+
+std::vector<Token> tokenize(const std::string& code, const std::string& filename) {
+    Lexer lexer(code, filename);
+    return lexer.tokenize();
+}
+
+} // namespace dragon

@@ -1,0 +1,7 @@
+// Arithmetic, precedence, and associativity in Dragon
+say 2 + 3 * 4
+say (2 + 3) * 4
+say 10 - 3 - 2
+say -5 + 3
+say 17 % 5
+say 2.5 * 4 + 1

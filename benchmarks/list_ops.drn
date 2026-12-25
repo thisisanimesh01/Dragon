@@ -1,0 +1,12 @@
+let arr = []
+let i = 0
+while i < 5000 {
+    push(arr, i * 2)
+    i = i + 1
+}
+
+let sum = 0
+for x in arr {
+    sum = sum + x
+}
+say sum

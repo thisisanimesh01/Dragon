@@ -1,0 +1,13 @@
+Dragon Benchmark Results
+Binary: ./build-debug/dragon
+Platform: macOS-27.2.1-arm64-arm-64bit-Mach-O
+Machine: arm64
+Iterations per workload: 5
+
+Workload                  Median (ms)     Min (ms)     Max (ms)   Stdev (ms)
+----------------------------------------------------------------------------
+startup_hello                    4.52         4.32         9.99         2.50
+loop_arithmetic_50k            374.03       364.44       398.60        14.35
+fib_recursive_22              3582.08      3298.49      4770.68       606.89
+list_ops_5k                     77.33        61.06       168.55        43.66
+prime_sieve_1500               164.85       146.62       205.11        22.62

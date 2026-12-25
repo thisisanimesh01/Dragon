@@ -1,0 +1,7 @@
+let i = 0
+let acc = 0
+while i < 50000 {
+    acc = acc + (i * 3 - 1) % 97
+    i = i + 1
+}
+say acc

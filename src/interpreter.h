@@ -1,11 +1,64 @@
 #ifndef DRAGON_INTERPRETER_H
 #define DRAGON_INTERPRETER_H
 
-#include "parser.h"
+#include "ast.h"
+#include "environment.h"
+#include "value.h"
+#include <cstddef>
+#include <memory>
+#include <string>
 #include <vector>
 
-void interpret(const std::vector<ASTNode>& ast);           // Function to interpret the AST and execute the statements
-  // This function will iterate through the AST nodes and perform the corresponding actions based on the node type.
-  // It will handle say statements by printing the value to the console and let statements by storing variables in a map.
-#endif     
+namespace dragon {
 
+struct RuntimeConfig {
+    size_t maxCallDepth = 256;
+    size_t maxSteps = 10000000; // 0 = unlimited
+};
+
+class Interpreter {
+public:
+    explicit Interpreter(RuntimeConfig config = {});
+    ~Interpreter();
+
+    void execute(const Program& program, bool allowGlobalRedefine = false);
+    Value evaluateExpression(const Expr* expr);
+
+    const std::shared_ptr<Environment>& globals() const { return globals_; }
+    size_t stepsExecuted() const { return steps_; }
+    void resetSteps() { steps_ = 0; }
+
+private:
+    friend class UserFunction;
+
+    RuntimeConfig config_;
+    std::shared_ptr<Environment> globals_;
+    std::shared_ptr<Environment> env_;
+    std::vector<std::weak_ptr<Environment>> allEnvs_;
+    size_t nextPruneSize_ = 1024;
+    size_t nextCycleCollectSize_ = 2048;
+    std::vector<std::string> callStack_;
+    size_t steps_ = 0;
+
+    std::shared_ptr<Environment> createEnv(std::shared_ptr<Environment> parent);
+    void pruneExpiredEnvs();
+    void collectUnreachableCycles();
+
+    void countStep(const SourceSpan& span);
+    void executeStmt(const Stmt* stmt, bool allowRedefine);
+    void executeBlock(const BlockStmt* block, const std::shared_ptr<Environment>& blockEnv);
+
+    Value evalExpr(const Expr* expr);
+    Value evalUnary(const UnaryExpr* expr);
+    Value evalBinary(const BinaryExpr* expr);
+    Value evalLogical(const LogicalExpr* expr);
+    Value evalAssign(const AssignExpr* expr);
+    Value evalCall(const CallExpr* expr);
+    Value evalIndex(const IndexExpr* expr);
+
+    [[noreturn]] void runtimeError(const SourceSpan& span, const std::string& message);
+};
+
+} // namespace dragon
+
+#endif // DRAGON_INTERPRETER_H

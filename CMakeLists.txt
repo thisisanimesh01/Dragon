@@ -1,0 +1,66 @@
+cmake_minimum_required(VERSION 3.16)
+project(dragon VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+option(DRAGON_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+option(DRAGON_BUILD_TESTS "Build Dragon unit and integration tests" ON)
+
+add_library(dragon_core STATIC
+    src/diagnostic.cpp
+    src/lexer.cpp
+    src/ast.cpp
+    src/parser.cpp
+    src/semantic.cpp
+    src/value.cpp
+    src/environment.cpp
+    src/builtins.cpp
+    src/interpreter.cpp
+)
+
+target_include_directories(dragon_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+
+if(MSVC)
+    target_compile_options(dragon_core PRIVATE /W4)
+else()
+    target_compile_options(dragon_core PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+if(DRAGON_ENABLE_SANITIZERS AND NOT MSVC)
+    target_compile_options(dragon_core PUBLIC -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(dragon_core PUBLIC -fsanitize=address,undefined)
+endif()
+
+add_executable(dragon src/main.cpp)
+target_link_libraries(dragon PRIVATE dragon_core)
+
+if(MSVC)
+    target_compile_options(dragon PRIVATE /W4)
+else()
+    target_compile_options(dragon PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+if(DRAGON_BUILD_TESTS)
+    enable_testing()
+
+    add_executable(dragon_unit_tests tests/unit_tests.cpp)
+    target_link_libraries(dragon_unit_tests PRIVATE dragon_core)
+    if(MSVC)
+        target_compile_options(dragon_unit_tests PRIVATE /W4)
+    else()
+        target_compile_options(dragon_unit_tests PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+
+    add_test(NAME unit_tests COMMAND dragon_unit_tests)
+
+    find_program(BASH_EXECUTABLE bash)
+    if(BASH_EXECUTABLE)
+        add_test(
+            NAME cli_integration_tests
+            COMMAND ${BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_tests.sh $<TARGET_FILE:dragon>
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        )
+    endif()
+endif()
