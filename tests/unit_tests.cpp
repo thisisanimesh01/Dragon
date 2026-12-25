@@ -1,10 +1,13 @@
 #include "ast.h"
 #include "bytecode.h"
 #include "compiler.h"
+#include "devtools.h"
 #include "diagnostic.h"
 #include "interpreter.h"
 #include "lexer.h"
+#include "lsp.h"
 #include "parser.h"
+#include "pkg_manager.h"
 #include "semantic.h"
 #include "vm.h"
 
@@ -684,6 +687,90 @@ TEST_CASE(dragon17_vm_gc_reclamation_and_stress) {
     require(cap.str() == "4000\n", "GC stress output mismatch: " + cap.str());
     auto st = vm.gcStats();
     require(st.totalCollections > 0 && st.totalReclaimedObjects > 0, "GC did not reclaim objects");
+}
+
+// -------------------- K. DRAGON-19..23 PKG MANAGER, DEVTOOLS, LSP --------------------
+
+TEST_CASE(dragon19_package_manager_lifecycle) {
+    namespace fs = std::filesystem;
+    fs::path tmp = fs::temp_directory_path() / "dragon_pkg_test";
+    fs::remove_all(tmp);
+    fs::create_directories(tmp / "lib_util");
+    fs::create_directories(tmp / "app");
+
+    {
+        std::ofstream toml(tmp / "lib_util" / "dragon.toml");
+        toml << "[package]\nname = \"lib_util\"\nversion = \"0.1.0\"\nentry = \"util.drn\"\n";
+        std::ofstream util(tmp / "lib_util" / "util.drn");
+        util << "export def triple(x) { return x * 3 }\n";
+    }
+
+    require(PackageManager::initProject((tmp / "app").string(), "demo_app") == 0, "initProject failed");
+    require(PackageManager::addDependency((tmp / "app").string(), "lib_util", "../lib_util") == 0, "addDep failed");
+    require(fs::exists(tmp / "app" / "dragon.lock"), "dragon.lock missing");
+    require(PackageManager::buildProject((tmp / "app").string()) == 0, "buildProject failed");
+    require(fs::exists(tmp / "app" / "build" / "demo_app.drnc"), "built .drnc missing");
+
+    fs::remove_all(tmp);
+}
+
+TEST_CASE(dragon20_21_22_23_debugger_profiler_fmt_lint_lsp) {
+    // Formatter idempotence + comment preservation
+    std::string messy = "// header\nlet x=1\nif x>0{\nsay x\n}\n";
+    std::string fmt1 = formatDragonSource(messy);
+    std::string fmt2 = formatDragonSource(fmt1);
+    require(fmt1 == fmt2, "formatter not idempotent");
+    require(fmt1.find("// header") != std::string::npos, "formatter dropped comment");
+    require(fmt1.find("    say x") != std::string::npos, "formatter indentation failed");
+
+    // Linter rules
+    auto warnings = lintDragonSource(
+        "let unused = 1\n"
+        "let x = 2\n"
+        "{\n"
+        "    let x = 3\n"
+        "    x = x\n"
+        "}\n"
+        "def f() {\n"
+        "    return 1\n"
+        "    say 2\n"
+        "}\n"
+        "say f()\n",
+        "lint.drn"
+    );
+    require(warnings.size() >= 4, "expected unused-var, shadowing, self-assign, unreachable-code");
+
+    // Profiler
+    ProfileReport prof = runVmProfiled("def f(n) { if n <= 0 { return 0 }\nreturn f(n - 1) }\nsay f(5)\n", "p.drn");
+    require(prof.totalInstructions > 0, "profiler instructions == 0");
+    require(!prof.functions.empty() && prof.functions[0].calls == 6, "profiler call count mismatch");
+    std::string jsonProf = formatProfileJson(prof);
+    require(jsonProf.find("\"total_instructions\"") != std::string::npos, "profiler JSON missing field");
+
+    // Debugger: breakpoint + locals + step + continue
+    std::istringstream dbgIn("break 2\nc\nlocals\nbt\nc\n");
+    std::ostringstream dbgOut;
+    StdoutCapture cap;
+    int dbgRc = runCliDebugger("let a = 10\nlet b = 20\nsay a + b\n", "dbg.drn", dbgIn, dbgOut);
+    require(dbgRc == 0, "debugger failed");
+    require(dbgOut.str().find("Breakpoint set at line 2") != std::string::npos, "debugger breakpoint");
+    require(dbgOut.str().find("dbg.drn") != std::string::npos, "debugger backtrace");
+    require(cap.str() == "30\n", "debugger program output mismatch");
+
+    // LSP JSON-RPC protocol
+    DragonLspServer lsp;
+    std::ostringstream lspOut;
+    std::string initResp = lsp.handleMessage("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}", lspOut);
+    require(initResp.find("\"completionProvider\"") != std::string::npos, "LSP initialize missing capabilities");
+
+    std::ostringstream diagOut;
+    lsp.handleMessage("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"file:///t.drn\",\"text\":\"let x =\"}}}", diagOut);
+    require(diagOut.str().find("publishDiagnostics") != std::string::npos, "LSP missing diagnostics");
+
+    // LSP handles invalid syntax in documentSymbol without crashing
+    std::ostringstream symOut;
+    std::string symResp = lsp.handleMessage("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/documentSymbol\",\"params\":{\"textDocument\":{\"uri\":\"file:///t.drn\"}}}", symOut);
+    require(symResp.find("\"result\":[]") != std::string::npos, "LSP crashed on invalid syntax");
 }
 
 } // namespace

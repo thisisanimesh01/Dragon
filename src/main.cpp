@@ -1,10 +1,13 @@
 #include "ast.h"
 #include "bytecode.h"
 #include "compiler.h"
+#include "devtools.h"
 #include "diagnostic.h"
 #include "interpreter.h"
 #include "lexer.h"
+#include "lsp.h"
 #include "parser.h"
+#include "pkg_manager.h"
 #include "semantic.h"
 #include "vm.h"
 
@@ -18,28 +21,44 @@
 
 namespace {
 
-constexpr const char* DRAGON_VERSION = "0.1.0";
+constexpr const char* DRAGON_VERSION = "0.2.0-rc1";
 constexpr size_t MAX_SOURCE_BYTES = 16ULL * 1024ULL * 1024ULL; // 16 MiB
 
 void printHelp() {
-    std::cout << "Dragon Programming Language Interpreter v" << DRAGON_VERSION << "\n\n"
+    std::cout << "Dragon Programming Language Interpreter & Toolchain v" << DRAGON_VERSION << "\n\n"
               << "Usage:\n"
               << "  dragon [options] <file.drn>\n"
-              << "  dragon [--repl] [options]\n\n"
+              << "  dragon [--repl] [options]\n"
+              << "  dragon <subcommand> [args]\n\n"
+              << "Subcommands:\n"
+              << "  init [name]            Initialize a new Dragon project (dragon.toml)\n"
+              << "  run [--engine=vm]      Run project entry point\n"
+              << "  test                   Run project tests/*.drn\n"
+              << "  add <name> <path>      Add local path dependency\n"
+              << "  remove <name>          Remove dependency\n"
+              << "  install                Resolve dependencies and update dragon.lock\n"
+              << "  list                   List resolved dependencies\n"
+              << "  build                  Compile project entry to build/<name>.drnc\n"
+              << "  fmt [--check] <file>   Format Dragon source file\n"
+              << "  lint <file>            Run static linter on Dragon source file\n"
+              << "  debug <file>           Start interactive source-level debugger\n"
+              << "  lsp                    Start Language Server Protocol (stdio JSON-RPC)\n\n"
               << "Options:\n"
-              << "  -h, --help           Show this help message and exit\n"
-              << "  -v, --version        Show version information and exit\n"
-              << "      --repl           Start interactive REPL\n"
-              << "      --check <file>   Lex, parse, and semantically check <file> without executing\n"
-              << "      --dump-tokens <file>  Print token stream for <file>\n"
-              << "      --dump-ast <file>     Print AST for <file>\n"
-              << "      --dump-bytecode <file>  Compile and disassemble bytecode for <file>\n"
-              << "      --engine=tree|vm      Select execution engine (default: tree)\n"
-              << "      --gc-stats            Print GC statistics after VM execution\n"
-              << "      --max-depth <n>  Set maximum parser & call depth (default: 256)\n"
-              << "      --max-steps <n>  Set execution step budget (default: 10000000, 0 = unlimited)\n"
-              << "      --sandbox-root <dir>  Restrict module imports and fs access to <dir>\n"
-              << "      --module-path <dir>   Add module search directory\n";
+              << "  -h, --help             Show this help message and exit\n"
+              << "  -v, --version          Show version information and exit\n"
+              << "      --repl             Start interactive REPL\n"
+              << "      --check <file>     Lex, parse, and semantically check <file>\n"
+              << "      --dump-tokens <f>  Print token stream for <f>\n"
+              << "      --dump-ast <f>     Print AST for <f>\n"
+              << "      --dump-bytecode <f> Disassemble compiled bytecode for <f>\n"
+              << "      --engine=tree|vm   Select execution engine (default: tree)\n"
+              << "      --profile          Run VM with profiler summary\n"
+              << "      --profile-json <f> Write profiler JSON report to <f>\n"
+              << "      --gc-stats         Print GC statistics after VM execution\n"
+              << "      --max-depth <n>    Set max parser & call depth (1..1024, default: 256)\n"
+              << "      --max-steps <n>    Set execution step budget (default: 10000000, 0 = unlimited)\n"
+              << "      --sandbox-root <d> Restrict module imports and fs access to <d>\n"
+              << "      --module-path <d>  Add module search directory\n";
 }
 
 bool readFileChecked(const std::string& path, std::string& outContent, std::string& outErr) {
@@ -281,6 +300,74 @@ bool parseSizeArg(const std::string& val, size_t& out) {
 } // namespace
 
 int main(int argc, char* argv[]) {
+    if (argc >= 2) {
+        std::string sub = argv[1];
+        if (sub == "init") {
+            return dragon::PackageManager::initProject(".", argc >= 3 ? argv[2] : "");
+        }
+        if (sub == "add") {
+            if (argc < 4) { std::cerr << "Usage: dragon add <name> <path>\n"; return 1; }
+            return dragon::PackageManager::addDependency(".", argv[2], argv[3]);
+        }
+        if (sub == "remove") {
+            if (argc < 3) { std::cerr << "Usage: dragon remove <name>\n"; return 1; }
+            return dragon::PackageManager::removeDependency(".", argv[2]);
+        }
+        if (sub == "install") return dragon::PackageManager::installDependencies(".");
+        if (sub == "list") return dragon::PackageManager::listDependencies(".");
+        if (sub == "run") {
+            bool vm = (argc >= 3 && std::string(argv[2]) == "--engine=vm");
+            return dragon::PackageManager::runProject(".", vm);
+        }
+        if (sub == "test") return dragon::PackageManager::testProject(".");
+        if (sub == "build") return dragon::PackageManager::buildProject(".");
+        if (sub == "lsp") {
+            dragon::DragonLspServer lsp;
+            return lsp.run();
+        }
+        if (sub == "fmt") {
+            bool checkOnly = false;
+            std::string file;
+            for (int i = 2; i < argc; ++i) {
+                if (std::string(argv[i]) == "--check") checkOnly = true;
+                else file = argv[i];
+            }
+            if (file.empty()) { std::cerr << "Usage: dragon fmt [--check] <file.drn>\n"; return 1; }
+            std::string src, ioErr;
+            if (!readFileChecked(file, src, ioErr)) { std::cerr << ioErr << "\n"; return 1; }
+            std::string formatted = dragon::formatDragonSource(src);
+            if (checkOnly) {
+                if (formatted != src) {
+                    std::cerr << file << ": needs formatting\n";
+                    return 1;
+                }
+                return 0;
+            }
+            std::ofstream out(file, std::ios::binary | std::ios::trunc);
+            out << formatted;
+            return 0;
+        }
+        if (sub == "lint") {
+            if (argc < 3) { std::cerr << "Usage: dragon lint <file.drn>\n"; return 1; }
+            std::string src, ioErr;
+            if (!readFileChecked(argv[2], src, ioErr)) { std::cerr << ioErr << "\n"; return 1; }
+            try {
+                auto warnings = dragon::lintDragonSource(src, argv[2]);
+                std::cout << dragon::formatLintWarnings(warnings);
+                return 0;
+            } catch (const std::exception& e) {
+                std::cerr << e.what() << "\n";
+                return 3;
+            }
+        }
+        if (sub == "debug") {
+            if (argc < 3) { std::cerr << "Usage: dragon debug <file.drn>\n"; return 1; }
+            std::string src, ioErr;
+            if (!readFileChecked(argv[2], src, ioErr)) { std::cerr << ioErr << "\n"; return 1; }
+            return dragon::runCliDebugger(src, argv[2]);
+        }
+    }
+
     bool replMode = false;
     bool checkOnly = false;
     bool dumpTokens = false;
@@ -288,6 +375,8 @@ int main(int argc, char* argv[]) {
     bool dumpBytecodeFlag = false;
     bool useVm = false;
     bool printGcStats = false;
+    bool profileFlag = false;
+    std::string profileJsonPath;
     size_t maxDepth = 256;
     dragon::RuntimeConfig runtimeConfig;
     std::string targetFile;
@@ -332,6 +421,19 @@ int main(int argc, char* argv[]) {
         }
         if (arg == "--gc-stats") {
             printGcStats = true;
+            continue;
+        }
+        if (arg == "--profile") {
+            profileFlag = true;
+            continue;
+        }
+        if (arg == "--profile-json") {
+            if (i + 1 >= argc) {
+                std::cerr << "Expected file path after --profile-json\n";
+                return 1;
+            }
+            profileFlag = true;
+            profileJsonPath = argv[++i];
             continue;
         }
         if (arg == "--max-depth") {
@@ -395,6 +497,21 @@ int main(int argc, char* argv[]) {
     if (!readFileChecked(targetFile, source, ioErr)) {
         std::cerr << ioErr << "\n";
         return 1;
+    }
+
+    if (profileFlag) {
+        try {
+            auto report = dragon::runVmProfiled(source, targetFile, runtimeConfig);
+            std::cerr << dragon::formatProfileText(report);
+            if (!profileJsonPath.empty()) {
+                std::ofstream out(profileJsonPath, std::ios::trunc);
+                out << dragon::formatProfileJson(report);
+            }
+            return 0;
+        } catch (const std::exception& e) {
+            std::cerr << e.what() << "\n";
+            return 5;
+        }
     }
 
     return runSource(source, targetFile, maxDepth, runtimeConfig, checkOnly, dumpTokens,

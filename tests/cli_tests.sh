@@ -4,18 +4,26 @@ set -euo pipefail
 DRAGON_BIN="${1:-./build/dragon}"
 
 echo "[CLI] Testing --version and --help..."
-"$DRAGON_BIN" --version | grep -q "dragon 0.1.0"
+"$DRAGON_BIN" --version | grep -q "dragon 0.2.0"
 "$DRAGON_BIN" --help | grep -q "Usage:"
 
-echo "[CLI] Testing examples/hello.drn..."
+echo "[CLI] Testing examples/hello.drn (Tree-Walk & VM)..."
 HELLO_OUT=$("$DRAGON_BIN" examples/hello.drn)
 echo "$HELLO_OUT" | grep -q "Dragon"
 echo "$HELLO_OUT" | grep -q "mystical lands"
+HELLO_VM_OUT=$("$DRAGON_BIN" --engine=vm examples/hello.drn)
+test "$HELLO_OUT" = "$HELLO_VM_OUT"
 
-echo "[CLI] Testing --check, --dump-tokens, --dump-ast..."
+echo "[CLI] Testing --check, --dump-tokens, --dump-ast, --dump-bytecode..."
 "$DRAGON_BIN" --check examples/hello.drn
 "$DRAGON_BIN" --dump-tokens examples/hello.drn | grep -q "KW_LET"
 "$DRAGON_BIN" --dump-ast examples/hello.drn | grep -q "LetStmt(hero)"
+"$DRAGON_BIN" --dump-bytecode examples/hello.drn | grep -q "OP_DEFINE_GLOBAL"
+
+echo "[CLI] Testing fmt --check, lint, and --profile..."
+"$DRAGON_BIN" fmt --check examples/factorial.drn
+"$DRAGON_BIN" lint examples/factorial.drn >/dev/null
+"$DRAGON_BIN" --profile examples/factorial.drn >/dev/null 2>&1
 
 echo "[CLI] Testing error exit codes..."
 TMP_ERR=$(mktemp /tmp/dragon_err_XXXXXX.drn)

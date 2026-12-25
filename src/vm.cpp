@@ -348,6 +348,9 @@ void DragonVM::callClosure(GcClosure* closure, uint8_t argCount, const SourceSpa
     if (frames_.size() > maxDepthSeen_) {
         maxDepthSeen_ = frames_.size();
     }
+    if (callHook_) {
+        callHook_(proto->name, true);
+    }
 }
 
 Value DragonVM::invokeClosure(GcClosure* closure, const std::vector<Value>& args, const SourceSpan& span) {
@@ -398,6 +401,11 @@ Value DragonVM::runLoop(size_t targetFrameDepth) {
         }
         if (gc_.shouldCollect()) {
             collectGarbage();
+        }
+        if (stepHook_) {
+            if (!stepHook_(span, frames_, stack_)) {
+                return Value();
+            }
         }
 
         OpCode op = static_cast<OpCode>(chunk.code[frame.ip++]);
@@ -568,6 +576,9 @@ Value DragonVM::runLoop(size_t targetFrameDepth) {
                     break;
                 }
                 case OpCode::OP_RETURN: {
+                    if (callHook_ && frame.closure && frame.closure->proto) {
+                        callHook_(frame.closure->proto->name, false);
+                    }
                     Value retVal = pop();
                     size_t base = frame.baseSlot;
                     closeUpvalues(base);

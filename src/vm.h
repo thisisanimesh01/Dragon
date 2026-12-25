@@ -5,6 +5,7 @@
 #include "gc.h"
 #include "interpreter.h"
 #include <cstddef>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -68,12 +69,19 @@ public:
     // Bridge for native higher-order functions (std/collections map/filter/reduce)
     Value invokeClosure(GcClosure* closure, const std::vector<Value>& args, const SourceSpan& span);
 
+    using StepHook = std::function<bool(const SourceSpan&, const std::vector<VmFrame>&, const std::vector<Value>&)>;
+    using CallHook = std::function<void(const std::string& fnName, bool isEnter)>;
+    void setStepHook(StepHook hook) { stepHook_ = std::move(hook); }
+    void setCallHook(CallHook hook) { callHook_ = std::move(hook); }
+
 private:
     RuntimeConfig config_;
     GcHeap gc_;
     Interpreter bridgeInterp_; // provides shared globals, stdlib, and ModuleLoader
     std::vector<BytecodeModule> loadedModules_;
     ModulePtr currentModule_;
+    StepHook stepHook_;
+    CallHook callHook_;
 
     std::vector<Value> stack_;
     std::vector<VmFrame> frames_;

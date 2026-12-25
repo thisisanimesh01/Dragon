@@ -1,0 +1,22 @@
+{
+  "Function": {
+    "prefix": "def",
+    "body": ["def ${1:name}(${2:params}) {", "    ${0}", "}"],
+    "description": "Define a Dragon function"
+  },
+  "Struct": {
+    "prefix": "struct",
+    "body": ["struct ${1:Name} {", "    ${2:field}", "    def ${3:method}() {", "        ${0}", "    }", "}"],
+    "description": "Define a Dragon struct"
+  },
+  "Try Catch": {
+    "prefix": "try",
+    "body": ["try {", "    ${1}", "} catch ${2:err} {", "    ${0}", "}"],
+    "description": "Try/Catch block"
+  },
+  "For In": {
+    "prefix": "for",
+    "body": ["for ${1:item} in ${2:iterable} {", "    ${0}", "}"],
+    "description": "For-in loop"
+  }
+}

@@ -24,6 +24,9 @@ add_library(dragon_core STATIC
     src/bytecode.cpp
     src/compiler.cpp
     src/vm.cpp
+    src/pkg_manager.cpp
+    src/devtools.cpp
+    src/lsp.cpp
 )
 
 target_include_directories(dragon_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
