@@ -10,9 +10,9 @@
 |---|---|---|---|
 | Preflight | GitHub & Repository Preflight | DONE | Synced `main` at `ca26ba2`, created #4 and branch |
 | DRAGON-11 | Runtime Correctness & Hardening | DONE | Mixed int64/double ordering, iterative `toString()`, DAG `equals()`, UTF-8 validation |
-| DRAGON-12 | Complete Language Specification | IN PROGRESS | Formal EBNF & conformance spec |
-| DRAGON-13 | Advanced Language Features | PENDING | Maps, `const`, lambdas, defaults/variadics, `try/catch`, structs, interpolation |
-| DRAGON-14 | Module & Import System | PENDING | Local modules, exports, aliases, cycle/containment checks |
+| DRAGON-12 | Complete Language Specification | DONE | Formal v0.2.0 EBNF & semantics in `docs/LANGUAGE_SPEC.md` |
+| DRAGON-13 | Advanced Language Features | DONE | `const`, compound ops, maps, `fn` lambdas, defaults/variadics, `in`, slicing, `try/catch/finally/throw`, `struct`, interpolation, UTF-8 |
+| DRAGON-14 | Module & Import System | IN PROGRESS | Local modules, exports, aliases, cycle/containment checks |
 | DRAGON-15 | Bytecode Compiler & IR | PENDING | Opcodes, constant pool, closures, disassembler, serialized `.drnc` |
 | DRAGON-16 | Bytecode Virtual Machine | PENDING | Stack VM, differential parity with tree-walk |
 | DRAGON-17 | Memory Management & GC | PENDING | Tracing / cycle-safe collector, roots, stats |

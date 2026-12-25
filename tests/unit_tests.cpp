@@ -407,6 +407,121 @@ TEST_CASE(regression_dragon11_mixed_ordering_deep_list_dag_utf8) {
     }, "overlong UTF-8");
 }
 
+// -------------------- H. DRAGON-13 ADVANCED FEATURES --------------------
+
+TEST_CASE(dragon13_const_and_compound_assignments) {
+    std::string out = runCode(
+        "const PI = 3\n"
+        "let x = 10\n"
+        "x += 5\n"
+        "x -= 3\n"
+        "x *= 2\n"
+        "x /= 4\n"
+        "x %= 4\n"
+        "let arr = [10, 20]\n"
+        "arr[1] += 5\n"
+        "say PI\n"
+        "say x\n"
+        "say arr[1]\n"
+    );
+    require(out == "3\n2\n25\n", "const/compound failed: " + out);
+
+    requireThrows<DragonError>([]() {
+        runCode("const C = 10\nC = 20");
+    }, "reassign const");
+    requireThrows<DragonError>([]() {
+        runCode("const C = 10\nC += 1");
+    }, "compound assign const");
+}
+
+TEST_CASE(dragon13_maps_membership_and_slicing) {
+    std::string out = runCode(
+        "let m = {\"a\": 1, \"b\": 2}\n"
+        "m[\"c\"] = 3\n"
+        "m[\"a\"] += 10\n"
+        "say m[\"a\"]\n"
+        "say len(m)\n"
+        "say \"b\" in m\n"
+        "say has(m, \"c\")\n"
+        "say del(m, \"b\")\n"
+        "say \"b\" in m\n"
+        "let xs = [10, 20, 30, 40, 50]\n"
+        "say 30 in xs\n"
+        "say \"ell\" in \"hello\"\n"
+        "say xs[1:4]\n"
+        "say xs[:2]\n"
+        "say xs[3:]\n"
+        "say \"dragon\"[1:4]\n"
+    );
+    require(out == "11\n3\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\n[20, 30, 40]\n[10, 20]\n[40, 50]\nrag\n",
+            "maps/membership/slicing failed: " + out);
+}
+
+TEST_CASE(dragon13_lambdas_defaults_and_variadics) {
+    std::string out = runCode(
+        "let doubleIt = fn(x) => x * 2\n"
+        "say doubleIt(7)\n"
+        "let add = fn(a, b = 10) { return a + b }\n"
+        "say add(5)\n"
+        "say add(5, 3)\n"
+        "def sumAll(first, ...rest) {\n"
+        "    let total = first\n"
+        "    for r in rest { total += r }\n"
+        "    return total\n"
+        "}\n"
+        "say sumAll(1)\n"
+        "say sumAll(1, 2, 3, 4)\n"
+    );
+    require(out == "14\n15\n8\n1\n10\n", "lambdas/defaults/variadics failed: " + out);
+}
+
+TEST_CASE(dragon13_try_catch_finally_throw) {
+    std::string out = runCode(
+        "let log = []\n"
+        "try {\n"
+        "    push(log, \"try\")\n"
+        "    throw \"boom\"\n"
+        "} catch e {\n"
+        "    push(log, \"catch:\" + e)\n"
+        "} finally {\n"
+        "    push(log, \"finally\")\n"
+        "}\n"
+        "try {\n"
+        "    let x = 1 / 0\n"
+        "} catch err {\n"
+        "    push(log, err[\"type\"] + \":\" + err[\"message\"])\n"
+        "}\n"
+        "say log\n"
+    );
+    require(out == "[\"try\", \"catch:boom\", \"finally\", \"runtime:Division by zero\"]\n",
+            "try/catch/finally failed: " + out);
+    requireThrows<DragonError>([]() { runCode("throw \"uncaught\""); }, "uncaught throw");
+}
+
+TEST_CASE(dragon13_structs_methods_interpolation_unicode) {
+    std::string out = runCode(
+        "struct Point {\n"
+        "    x, y\n"
+        "    def move(dx, dy) {\n"
+        "        this.x += dx\n"
+        "        this.y += dy\n"
+        "    }\n"
+        "    def normSq() {\n"
+        "        return this.x * this.x + this.y * this.y\n"
+        "    }\n"
+        "}\n"
+        "let p = Point(3, 4)\n"
+        "p.move(1, 2)\n"
+        "say \"Point(${p.x}, ${p.y}) normSq=${p.normSq()}\"\n"
+        "let u = \"Hi 🐉!\"\n"
+        "say utf8_len(u)\n"
+        "say utf8_at(u, 3)\n"
+        "say utf8_slice(u, 3, 5)\n"
+    );
+    require(out == "Point(4, 6) normSq=52\n5\n🐉\n🐉!\n",
+            "structs/interp/unicode failed: " + out);
+}
+
 } // namespace
 
 int main() {

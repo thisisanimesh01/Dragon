@@ -94,8 +94,11 @@ void registerStdlib(const std::shared_ptr<Environment>& globals) {
         if (args[0].isString()) {
             return static_cast<int64_t>(args[0].asString().size());
         }
+        if (args[0].isMap()) {
+            return static_cast<int64_t>(args[0].asMap()->entries.size());
+        }
         throw DragonError(ErrorCategory::Runtime, span,
-                          "len() expects a list or string, got " + args[0].typeName());
+                          "len() expects a list, map, or string, got " + args[0].typeName());
     });
 
     registerFn(globals, "type", 1, 1, [](Interpreter&, const std::vector<Value>& args, const SourceSpan&) -> Value {
@@ -224,7 +227,7 @@ void registerStdlib(const std::shared_ptr<Environment>& globals) {
             throw DragonError(ErrorCategory::Runtime, span, "push() expects a list as first argument");
         }
         auto list = args[0].asList();
-        if (wouldCreateListCycle(list.get(), args[1])) {
+        if (wouldCreateContainerCycle(list.get(), args[1])) {
             throw DragonError(ErrorCategory::Runtime, span, "Cyclic list reference is not allowed in push()");
         }
         list->push_back(args[1]);
@@ -398,6 +401,117 @@ void registerStdlib(const std::shared_ptr<Environment>& globals) {
             oss << elems[i].toString();
         }
         return Value(oss.str());
+    });
+
+    // Map helpers
+    registerFn(globals, "keys", 1, 1, [](Interpreter&, const std::vector<Value>& args, const SourceSpan& span) -> Value {
+        if (!args[0].isMap()) {
+            throw DragonError(ErrorCategory::Runtime, span, "keys() expects a map");
+        }
+        auto res = std::make_shared<std::vector<Value>>();
+        for (const auto& kv : args[0].asMap()->entries) {
+            res->push_back(mapKeyToValue(kv.first));
+        }
+        return Value(res);
+    });
+
+    registerFn(globals, "values", 1, 1, [](Interpreter&, const std::vector<Value>& args, const SourceSpan& span) -> Value {
+        if (!args[0].isMap()) {
+            throw DragonError(ErrorCategory::Runtime, span, "values() expects a map");
+        }
+        auto res = std::make_shared<std::vector<Value>>();
+        for (const auto& kv : args[0].asMap()->entries) {
+            res->push_back(kv.second);
+        }
+        return Value(res);
+    });
+
+    registerFn(globals, "has", 2, 2, [](Interpreter&, const std::vector<Value>& args, const SourceSpan& span) -> Value {
+        if (!args[0].isMap()) {
+            throw DragonError(ErrorCategory::Runtime, span, "has() expects a map as first argument");
+        }
+        MapKey key;
+        if (!toMapKey(args[1], key)) {
+            return Value(false);
+        }
+        return Value(args[0].asMap()->entries.find(key) != args[0].asMap()->entries.end());
+    });
+
+    registerFn(globals, "del", 2, 2, [](Interpreter&, const std::vector<Value>& args, const SourceSpan& span) -> Value {
+        if (!args[0].isMap()) {
+            throw DragonError(ErrorCategory::Runtime, span, "del() expects a map as first argument");
+        }
+        MapKey key;
+        if (!toMapKey(args[1], key)) {
+            return Value(false);
+        }
+        return Value(args[0].asMap()->entries.erase(key) > 0);
+    });
+
+    // Unicode-aware UTF-8 string helpers
+    auto utf8Offsets = [](const std::string& s) -> std::vector<size_t> {
+        std::vector<size_t> offs;
+        for (size_t i = 0; i < s.size();) {
+            offs.push_back(i);
+            unsigned char b = static_cast<unsigned char>(s[i]);
+            if (b <= 0x7F) i += 1;
+            else if ((b & 0xE0) == 0xC0) i += 2;
+            else if ((b & 0xF0) == 0xE0) i += 3;
+            else i += 4;
+        }
+        offs.push_back(s.size());
+        return offs;
+    };
+
+    registerFn(globals, "utf8_len", 1, 1, [utf8Offsets](Interpreter&, const std::vector<Value>& args, const SourceSpan& span) -> Value {
+        if (!args[0].isString()) {
+            throw DragonError(ErrorCategory::Runtime, span, "utf8_len() expects a string");
+        }
+        auto offs = utf8Offsets(args[0].asString());
+        return static_cast<int64_t>(offs.size() - 1);
+    });
+
+    registerFn(globals, "utf8_at", 2, 2, [utf8Offsets](Interpreter&, const std::vector<Value>& args, const SourceSpan& span) -> Value {
+        if (!args[0].isString() || !args[1].isInt()) {
+            throw DragonError(ErrorCategory::Runtime, span, "utf8_at() expects (string, int)");
+        }
+        const std::string& s = args[0].asString();
+        auto offs = utf8Offsets(s);
+        int64_t idx = args[1].asInt();
+        int64_t count = static_cast<int64_t>(offs.size() - 1);
+        if (idx < 0 || idx >= count) {
+            throw DragonError(ErrorCategory::Runtime, span, "utf8_at() index out of bounds");
+        }
+        size_t start = offs[static_cast<size_t>(idx)];
+        size_t end = offs[static_cast<size_t>(idx) + 1];
+        return Value(s.substr(start, end - start));
+    });
+
+    registerFn(globals, "utf8_slice", 3, 3, [utf8Offsets](Interpreter&, const std::vector<Value>& args, const SourceSpan& span) -> Value {
+        if (!args[0].isString() || !args[1].isInt() || !args[2].isInt()) {
+            throw DragonError(ErrorCategory::Runtime, span, "utf8_slice() expects (string, int, int)");
+        }
+        const std::string& s = args[0].asString();
+        auto offs = utf8Offsets(s);
+        int64_t count = static_cast<int64_t>(offs.size() - 1);
+        int64_t start = std::max<int64_t>(0, std::min(args[1].asInt(), count));
+        int64_t end = std::max<int64_t>(start, std::min(args[2].asInt(), count));
+        size_t bStart = offs[static_cast<size_t>(start)];
+        size_t bEnd = offs[static_cast<size_t>(end)];
+        return Value(s.substr(bStart, bEnd - bStart));
+    });
+
+    registerFn(globals, "chars", 1, 1, [utf8Offsets](Interpreter&, const std::vector<Value>& args, const SourceSpan& span) -> Value {
+        if (!args[0].isString()) {
+            throw DragonError(ErrorCategory::Runtime, span, "chars() expects a string");
+        }
+        const std::string& s = args[0].asString();
+        auto offs = utf8Offsets(s);
+        auto res = std::make_shared<std::vector<Value>>();
+        for (size_t i = 0; i + 1 < offs.size(); ++i) {
+            res->push_back(Value(s.substr(offs[i], offs[i + 1] - offs[i])));
+        }
+        return Value(res);
     });
 }
 

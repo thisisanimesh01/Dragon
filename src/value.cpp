@@ -40,6 +40,45 @@ struct PairHash {
 
 } // namespace
 
+bool toMapKey(const Value& v, MapKey& outKey) {
+    if (v.isNull()) {
+        outKey = std::monostate{};
+        return true;
+    }
+    if (v.isInt()) {
+        outKey = v.asInt();
+        return true;
+    }
+    if (v.isBool()) {
+        outKey = v.asBool();
+        return true;
+    }
+    if (v.isString()) {
+        outKey = v.asString();
+        return true;
+    }
+    return false;
+}
+
+Value mapKeyToValue(const MapKey& key) {
+    if (std::holds_alternative<std::monostate>(key)) return Value();
+    if (auto* iv = std::get_if<int64_t>(&key)) return Value(*iv);
+    if (auto* bv = std::get_if<bool>(&key)) return Value(*bv);
+    if (auto* sv = std::get_if<std::string>(&key)) return Value(*sv);
+    return Value();
+}
+
+Value StructType::call(Interpreter&,
+                       const std::vector<Value>& args,
+                       const SourceSpan&) {
+    auto inst = std::make_shared<StructInstance>();
+    inst->type = shared_from_this();
+    for (size_t i = 0; i < fields.size(); ++i) {
+        inst->fields[fields[i]] = args[i];
+    }
+    return Value(inst);
+}
+
 int compareNumbers(const Value& a, const Value& b, bool& unordered) {
     unordered = false;
     if (a.isInt() && b.isInt()) {
@@ -67,26 +106,42 @@ int compareNumbers(const Value& a, const Value& b, bool& unordered) {
     return 0;
 }
 
-bool wouldCreateListCycle(const std::vector<Value>* targetList, const Value& candidate) {
-    if (!targetList || !candidate.isList()) {
-        return false;
-    }
-    std::unordered_set<const std::vector<Value>*> visited;
-    std::vector<const std::vector<Value>*> stack;
-    stack.push_back(candidate.asList().get());
+bool wouldCreateContainerCycle(const void* targetPtr, const Value& candidate) {
+    if (!targetPtr) return false;
+    std::unordered_set<const void*> visited;
+    std::vector<Value> stack;
+    stack.push_back(candidate);
 
     while (!stack.empty()) {
-        const auto* cur = stack.back();
+        Value cur = std::move(stack.back());
         stack.pop_back();
-        if (cur == targetList) {
-            return true;
-        }
-        if (!visited.insert(cur).second) {
-            continue;
-        }
-        for (const auto& elem : *cur) {
-            if (elem.isList()) {
-                stack.push_back(elem.asList().get());
+
+        if (cur.isList()) {
+            const void* ptr = cur.asList().get();
+            if (ptr == targetPtr) return true;
+            if (!visited.insert(ptr).second) continue;
+            for (const auto& elem : *cur.asList()) {
+                if (elem.isList() || elem.isMap() || elem.isStructInstance()) {
+                    stack.push_back(elem);
+                }
+            }
+        } else if (cur.isMap()) {
+            const void* ptr = cur.asMap().get();
+            if (ptr == targetPtr) return true;
+            if (!visited.insert(ptr).second) continue;
+            for (const auto& kv : cur.asMap()->entries) {
+                if (kv.second.isList() || kv.second.isMap() || kv.second.isStructInstance()) {
+                    stack.push_back(kv.second);
+                }
+            }
+        } else if (cur.isStructInstance()) {
+            const void* ptr = cur.asStructInstance().get();
+            if (ptr == targetPtr) return true;
+            if (!visited.insert(ptr).second) continue;
+            for (const auto& kv : cur.asStructInstance()->fields) {
+                if (kv.second.isList() || kv.second.isMap() || kv.second.isStructInstance()) {
+                    stack.push_back(kv.second);
+                }
             }
         }
     }
@@ -100,7 +155,11 @@ std::string Value::typeName() const {
     if (isBool()) return "bool";
     if (isString()) return "string";
     if (isList()) return "list";
+    if (isMap()) return "map";
     if (isCallable()) return "function";
+    if (isStructType()) return "struct";
+    if (isStructInstance()) return asStructInstance()->type->structName;
+    if (isModule()) return "module";
     return "unknown";
 }
 
@@ -115,8 +174,48 @@ std::string Value::toString() const {
     if (isBool()) return asBool() ? "true" : "false";
     if (isString()) return asString();
     if (isCallable()) return "<fn " + asCallable()->name() + ">";
+    if (isStructType()) return "<struct " + asStructType()->structName + ">";
+    if (isModule()) return "<module " + asModule()->name + ">";
 
-    // Iterative list formatting with cycle detection (safe for arbitrarily deep lists)
+    if (isMap()) {
+        std::ostringstream oss;
+        oss << "{";
+        bool first = true;
+        for (const auto& kv : asMap()->entries) {
+            if (!first) oss << ", ";
+            first = false;
+            Value k = mapKeyToValue(kv.first);
+            if (k.isString()) {
+                oss << "\"" << k.asString() << "\"";
+            } else {
+                oss << k.toString();
+            }
+            oss << ": ";
+            if (kv.second.isString()) {
+                oss << "\"" << kv.second.asString() << "\"";
+            } else {
+                oss << kv.second.toString();
+            }
+        }
+        oss << "}";
+        return oss.str();
+    }
+
+    if (isStructInstance()) {
+        const auto& inst = *asStructInstance();
+        std::ostringstream oss;
+        oss << inst.type->structName << "{";
+        for (size_t i = 0; i < inst.type->fields.size(); ++i) {
+            if (i > 0) oss << ", ";
+            const auto& f = inst.type->fields[i];
+            auto it = inst.fields.find(f);
+            oss << f << ": " << (it != inst.fields.end() ? it->second.toString() : "null");
+        }
+        oss << "}";
+        return oss.str();
+    }
+
+    // Iterative list formatting with cycle detection
     struct Frame {
         const std::vector<Value>* list;
         size_t index;
@@ -168,6 +267,7 @@ bool Value::isTruthy() const {
     if (isFloat()) return asFloat() != 0.0;
     if (isString()) return !asString().empty();
     if (isList()) return !asList()->empty();
+    if (isMap()) return !asMap()->entries.empty();
     return true;
 }
 
@@ -210,8 +310,36 @@ bool Value::equals(const Value& other) const {
             }
             continue;
         }
+        if (a->isMap() && b->isMap()) {
+            const void* pa = a->asMap().get();
+            const void* pb = b->asMap().get();
+            if (pa == pb) continue;
+            if (!visitedPairs.emplace(pa, pb).second) continue;
+
+            const auto& ma = a->asMap()->entries;
+            const auto& mb = b->asMap()->entries;
+            if (ma.size() != mb.size()) return false;
+            for (const auto& kv : ma) {
+                auto it = mb.find(kv.first);
+                if (it == mb.end()) return false;
+                stack.emplace_back(&kv.second, &it->second);
+            }
+            continue;
+        }
         if (a->isCallable() && b->isCallable()) {
             if (a->asCallable().get() != b->asCallable().get()) return false;
+            continue;
+        }
+        if (a->isStructType() && b->isStructType()) {
+            if (a->asStructType().get() != b->asStructType().get()) return false;
+            continue;
+        }
+        if (a->isStructInstance() && b->isStructInstance()) {
+            if (a->asStructInstance().get() != b->asStructInstance().get()) return false;
+            continue;
+        }
+        if (a->isModule() && b->isModule()) {
+            if (a->asModule().get() != b->asModule().get()) return false;
             continue;
         }
         return false;

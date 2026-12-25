@@ -59,16 +59,29 @@ void SemanticAnalyzer::analyzeStmt(const Stmt* stmt) {
     } else if (auto* defStmt = dynamic_cast<const DefStmt*>(stmt)) {
         std::unordered_set<std::string> seenParams;
         for (const auto& param : defStmt->params) {
-            if (!seenParams.insert(param).second) {
-                recordError(defStmt->span, "Duplicate parameter name '" + param + "' in function '" + defStmt->name + "'");
+            if (!seenParams.insert(param.name).second) {
+                recordError(defStmt->span, "Duplicate parameter name '" + param.name + "' in function '" + defStmt->name + "'");
+            }
+            if (param.defaultValue) {
+                analyzeExpr(param.defaultValue.get());
             }
         }
         int savedLoopDepth = loopDepth_;
-        loopDepth_ = 0; // Loops do not cross function boundaries
+        loopDepth_ = 0;
         functionDepth_++;
         analyzeBlock(defStmt->body.get());
         functionDepth_--;
         loopDepth_ = savedLoopDepth;
+    } else if (auto* structStmt = dynamic_cast<const StructStmt*>(stmt)) {
+        std::unordered_set<std::string> seenFields;
+        for (const auto& f : structStmt->fields) {
+            if (!seenFields.insert(f).second) {
+                recordError(structStmt->span, "Duplicate field '" + f + "' in struct '" + structStmt->name + "'");
+            }
+        }
+        for (const auto& m : structStmt->methods) {
+            analyzeStmt(m.get());
+        }
     } else if (auto* retStmt = dynamic_cast<const ReturnStmt*>(stmt)) {
         if (functionDepth_ == 0) {
             recordError(retStmt->span, "'return' statement outside of function");
@@ -84,6 +97,14 @@ void SemanticAnalyzer::analyzeStmt(const Stmt* stmt) {
         if (loopDepth_ == 0) {
             recordError(contStmt->span, "'continue' statement outside of loop");
         }
+    } else if (auto* tryStmt = dynamic_cast<const TryStmt*>(stmt)) {
+        analyzeBlock(tryStmt->tryBlock.get());
+        if (tryStmt->catchBlock) analyzeBlock(tryStmt->catchBlock.get());
+        if (tryStmt->finallyBlock) analyzeBlock(tryStmt->finallyBlock.get());
+    } else if (auto* throwStmt = dynamic_cast<const ThrowStmt*>(stmt)) {
+        analyzeExpr(throwStmt->value.get());
+    } else if (auto* expStmt = dynamic_cast<const ExportStmt*>(stmt)) {
+        if (expStmt->decl) analyzeStmt(expStmt->decl.get());
     }
 }
 
@@ -102,7 +123,8 @@ void SemanticAnalyzer::analyzeExpr(const Expr* expr) {
         analyzeExpr(grp->inner.get());
     } else if (auto* assign = dynamic_cast<const AssignExpr*>(expr)) {
         bool validTarget = dynamic_cast<const IdentifierExpr*>(assign->target.get()) != nullptr ||
-                           dynamic_cast<const IndexExpr*>(assign->target.get()) != nullptr;
+                           dynamic_cast<const IndexExpr*>(assign->target.get()) != nullptr ||
+                           dynamic_cast<const MemberExpr*>(assign->target.get()) != nullptr;
         if (!validTarget) {
             recordError(assign->span, "Invalid assignment target");
         }
@@ -117,9 +139,38 @@ void SemanticAnalyzer::analyzeExpr(const Expr* expr) {
         for (const auto& elem : list->elements) {
             analyzeExpr(elem.get());
         }
+    } else if (auto* map = dynamic_cast<const MapExpr*>(expr)) {
+        for (const auto& kv : map->entries) {
+            analyzeExpr(kv.first.get());
+            analyzeExpr(kv.second.get());
+        }
     } else if (auto* idx = dynamic_cast<const IndexExpr*>(expr)) {
         analyzeExpr(idx->object.get());
         analyzeExpr(idx->index.get());
+    } else if (auto* sl = dynamic_cast<const SliceExpr*>(expr)) {
+        analyzeExpr(sl->object.get());
+        if (sl->start) analyzeExpr(sl->start.get());
+        if (sl->end) analyzeExpr(sl->end.get());
+    } else if (auto* mem = dynamic_cast<const MemberExpr*>(expr)) {
+        analyzeExpr(mem->object.get());
+    } else if (auto* fn = dynamic_cast<const FnExpr*>(expr)) {
+        std::unordered_set<std::string> seenParams;
+        for (const auto& param : fn->params) {
+            if (!seenParams.insert(param.name).second) {
+                recordError(fn->span, "Duplicate parameter name '" + param.name + "' in anonymous function");
+            }
+            if (param.defaultValue) analyzeExpr(param.defaultValue.get());
+        }
+        int savedLoopDepth = loopDepth_;
+        loopDepth_ = 0;
+        functionDepth_++;
+        analyzeBlock(fn->body.get());
+        functionDepth_--;
+        loopDepth_ = savedLoopDepth;
+    } else if (auto* interp = dynamic_cast<const InterpStringExpr*>(expr)) {
+        for (const auto& ex : interp->exprs) {
+            analyzeExpr(ex.get());
+        }
     }
 }
 

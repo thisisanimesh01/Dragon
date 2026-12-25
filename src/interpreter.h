@@ -51,10 +51,13 @@ private:
     Value evalExpr(const Expr* expr);
     Value evalUnary(const UnaryExpr* expr);
     Value evalBinary(const BinaryExpr* expr);
+    Value applyBinaryOp(const std::string& op, const Value& left, const Value& right, const SourceSpan& span);
     Value evalLogical(const LogicalExpr* expr);
     Value evalAssign(const AssignExpr* expr);
     Value evalCall(const CallExpr* expr);
     Value evalIndex(const IndexExpr* expr);
+    Value evalSlice(const SliceExpr* expr);
+    Value evalMember(const MemberExpr* expr);
 
     [[noreturn]] void runtimeError(const SourceSpan& span, const std::string& message);
 };

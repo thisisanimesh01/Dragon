@@ -58,17 +58,24 @@ private:
     void recordError(const SourceSpan& span, const std::string& message);
 
     StmtPtr parseStatement();
-    StmtPtr parseLetStmt();
+    StmtPtr parseLetStmt(bool isConst = false);
     StmtPtr parseSayStmt();
     StmtPtr parseIfStmt();
     StmtPtr parseWhileStmt();
     StmtPtr parseForStmt();
     StmtPtr parseDefStmt();
+    StmtPtr parseStructStmt();
     StmtPtr parseReturnStmt();
     StmtPtr parseBreakStmt();
     StmtPtr parseContinueStmt();
+    StmtPtr parseTryStmt();
+    StmtPtr parseThrowStmt();
+    StmtPtr parseImportStmt();
+    StmtPtr parseExportStmt();
     std::unique_ptr<BlockStmt> parseBlockStmt();
     StmtPtr parseExprStmt();
+
+    std::vector<ParamSpec> parseParamList();
 
     ExprPtr parseExpression();
     ExprPtr parseAssignment();
@@ -81,6 +88,9 @@ private:
     ExprPtr parseUnary();
     ExprPtr parsePostfix();
     ExprPtr parsePrimary();
+    ExprPtr parseMapLiteral();
+    ExprPtr parseFnExpr();
+    ExprPtr parseInterpString();
 };
 
 Program parse(const std::vector<Token>& tokens, size_t maxDepth = 256);

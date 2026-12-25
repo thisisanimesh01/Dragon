@@ -6,6 +6,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace dragon {
 
@@ -14,7 +15,7 @@ public:
     explicit Environment(std::shared_ptr<Environment> parent = nullptr)
         : parent_(std::move(parent)) {}
 
-    void define(const std::string& name, Value value, bool allowRedefine, const SourceSpan& span);
+    void define(const std::string& name, Value value, bool allowRedefine, const SourceSpan& span, bool isConst = false);
     Value get(const std::string& name, const SourceSpan& span) const;
     void assign(const std::string& name, Value value, const SourceSpan& span);
     bool hasLocal(const std::string& name) const;
@@ -26,6 +27,7 @@ public:
 private:
     std::shared_ptr<Environment> parent_;
     std::unordered_map<std::string, Value> values_;
+    std::unordered_set<std::string> constNames_;
 };
 
 } // namespace dragon
