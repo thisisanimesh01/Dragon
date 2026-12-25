@@ -1,17 +1,24 @@
-dragon: src/main.o src/lexer.o src/parser.o src/interpreter.o
-	g++ -std=c++17 -o dragon src/main.o src/lexer.o src/parser.o src/interpreter.o
+.PHONY: all release debug test sanitizers clean
 
-src/main.o: src/main.cpp src/lexer.h src/parser.h src/interpreter.h
-	g++ -std=c++17 -Wall -c -o src/main.o src/main.cpp
+BUILD_DIR ?= build
 
-src/lexer.o: src/lexer.cpp src/lexer.h
-	g++ -std=c++17 -Wall -c -o src/lexer.o src/lexer.cpp
+all: release
 
-src/parser.o: src/parser.cpp src/parser.h
-	g++ -std=c++17 -Wall -c -o src/parser.o src/parser.cpp
+release:
+	cmake -S . -B $(BUILD_DIR) -DCMAKE_BUILD_TYPE=Release
+	cmake --build $(BUILD_DIR) --parallel
 
-src/interpreter.o: src/interpreter.cpp src/interpreter.h
-	g++ -std=c++17 -Wall -c -o src/interpreter.o src/interpreter.cpp
+debug:
+	cmake -S . -B $(BUILD_DIR)-debug -DCMAKE_BUILD_TYPE=Debug
+	cmake --build $(BUILD_DIR)-debug --parallel
+
+test: release
+	ctest --test-dir $(BUILD_DIR) --output-on-failure
+
+sanitizers:
+	cmake -S . -B $(BUILD_DIR)-asan -DCMAKE_BUILD_TYPE=Debug -DDRAGON_ENABLE_SANITIZERS=ON
+	cmake --build $(BUILD_DIR)-asan --parallel
+	ctest --test-dir $(BUILD_DIR)-asan --output-on-failure
 
 clean:
-	rm -f dragon src/*.o
+	rm -rf $(BUILD_DIR) $(BUILD_DIR)-debug $(BUILD_DIR)-asan dragon src/*.o

@@ -1,0 +1,26 @@
+# Build directories
+build/
+build-*/
+cmake-build-*/
+
+# Compiled binaries and objects
+dragon
+*.o
+*.obj
+*.a
+*.so
+*.dylib
+*.exe
+*.dSYM/
+
+# Test & benchmark temporary outputs
+Testing/
+*.log
+*.tmp
+
+# OS & IDE metadata
+.DS_Store
+.vscode/
+.idea/
+*.swp
+*.swo

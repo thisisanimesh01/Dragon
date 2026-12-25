@@ -1,36 +1,334 @@
-#include <iostream>
-#include <fstream>
-#include <sstream>
-#include <string>
-
+#include "ast.h"
+#include "diagnostic.h"
+#include "interpreter.h"
 #include "lexer.h"
 #include "parser.h"
-#include "interpreter.h"
+#include "semantic.h"
 
-int main(int argc, char* argv[]) {               // Main function to run the Dragon interpreter
-    if (argc < 2) {
-        std::cerr << "Usage: dragon <file.drn>\n";       // Check if the user has provided a file to run
-        return 1;
-    }
+#include <cstdint>
+#include <fstream>
+#include <iostream>
+#include <limits>
+#include <sstream>
+#include <string>
+#include <vector>
 
-    std::ifstream file(argv[1]);                  // Open the file specified by the user
+namespace {
+
+constexpr const char* DRAGON_VERSION = "0.1.0";
+constexpr size_t MAX_SOURCE_BYTES = 16ULL * 1024ULL * 1024ULL; // 16 MiB
+
+void printHelp() {
+    std::cout << "Dragon Programming Language Interpreter v" << DRAGON_VERSION << "\n\n"
+              << "Usage:\n"
+              << "  dragon [options] <file.drn>\n"
+              << "  dragon [--repl] [options]\n\n"
+              << "Options:\n"
+              << "  -h, --help           Show this help message and exit\n"
+              << "  -v, --version        Show version information and exit\n"
+              << "      --repl           Start interactive REPL\n"
+              << "      --check <file>   Lex, parse, and semantically check <file> without executing\n"
+              << "      --dump-tokens <file>  Print token stream for <file>\n"
+              << "      --dump-ast <file>     Print AST for <file>\n"
+              << "      --max-depth <n>  Set maximum parser & call depth (default: 256)\n"
+              << "      --max-steps <n>  Set execution step budget (default: 10000000, 0 = unlimited)\n";
+}
+
+bool readFileChecked(const std::string& path, std::string& outContent, std::string& outErr) {
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file.is_open()) {
-        std::cerr << "Could not open file: " << argv[1] << "\n";          // If the file cannot be opened, print an error message and exit
-        return 1;  
+        outErr = "Could not open file: " + path;
+        return false;
+    }
+    std::streamsize size = file.tellg();
+    if (size < 0) {
+        outErr = "Could not determine size of file: " + path;
+        return false;
+    }
+    if (static_cast<size_t>(size) > MAX_SOURCE_BYTES) {
+        outErr = "File exceeds maximum supported size of 16 MiB: " + path;
+        return false;
+    }
+    file.seekg(0, std::ios::beg);
+    outContent.resize(static_cast<size_t>(size));
+    if (size > 0 && !file.read(&outContent[0], size)) {
+        outErr = "Failed to read file: " + path;
+        return false;
+    }
+    return true;
+}
+
+bool hasUnclosedDelimiters(const std::string& source) {
+    int braceDepth = 0;
+    int parenDepth = 0;
+    int bracketDepth = 0;
+    bool inString = false;
+    bool escaped = false;
+    bool inComment = false;
+
+    for (size_t i = 0; i < source.size(); ++i) {
+        char c = source[i];
+        if (inComment) {
+            if (c == '\n') inComment = false;
+            continue;
+        }
+        if (inString) {
+            if (escaped) {
+                escaped = false;
+            } else if (c == '\\') {
+                escaped = true;
+            } else if (c == '"') {
+                inString = false;
+            }
+            continue;
+        }
+        if (c == '#') {
+            inComment = true;
+            continue;
+        }
+        if (c == '/' && i + 1 < source.size() && source[i + 1] == '/') {
+            inComment = true;
+            i++;
+            continue;
+        }
+        if (c == '"') {
+            inString = true;
+            continue;
+        }
+        switch (c) {
+            case '{': braceDepth++; break;
+            case '}': braceDepth--; break;
+            case '(': parenDepth++; break;
+            case ')': parenDepth--; break;
+            case '[': bracketDepth++; break;
+            case ']': bracketDepth--; break;
+            default: break;
+        }
     }
 
-    std::stringstream buffer;
-    buffer << file.rdbuf();
-    std::string code = buffer.str();
+    return braceDepth > 0 || parenDepth > 0 || bracketDepth > 0;
+}
 
-    try {                                       // Try to tokenize, parse, and interpret the code
-        auto tokens = tokenize(code);
-        auto ast = parse(tokens);
-        interpret(ast);
-    } catch (const std::exception& e) {
-        std::cerr << "Error: " << e.what() << "\n";        // If any error occurs during tokenization, parsing, or interpretation, catch the exception and print the error message
+int runSource(const std::string& source,
+              const std::string& filename,
+              size_t maxParserDepth,
+              dragon::RuntimeConfig runtimeConfig,
+              bool checkOnly,
+              bool dumpTokens,
+              bool dumpAstFlag) {
+    try {
+        auto tokens = dragon::tokenize(source, filename);
+        if (dumpTokens) {
+            std::cout << dragon::formatTokens(tokens);
+            return 0;
+        }
+
+        auto program = dragon::parse(tokens, maxParserDepth);
+        dragon::SemanticAnalyzer semantic;
+        semantic.analyze(program);
+
+        if (dumpAstFlag) {
+            std::cout << dragon::dumpAst(program);
+            return 0;
+        }
+        if (checkOnly) {
+            return 0;
+        }
+
+        dragon::Interpreter interpreter(runtimeConfig);
+        interpreter.execute(program, false);
+        return 0;
+    } catch (const dragon::ParseErrorCollection& errs) {
+        for (const auto& e : errs.errors()) {
+            std::cerr << dragon::formatDiagnostic(e, source) << "\n";
+        }
+        return dragon::exitCodeFor(dragon::ErrorCategory::Syntax);
+    } catch (const dragon::SemanticErrorCollection& errs) {
+        for (const auto& e : errs.errors()) {
+            std::cerr << dragon::formatDiagnostic(e, source) << "\n";
+        }
+        return dragon::exitCodeFor(dragon::ErrorCategory::Semantic);
+    } catch (const dragon::DragonError& err) {
+        std::cerr << dragon::formatDiagnostic(err, source) << "\n";
+        return dragon::exitCodeFor(err.category());
+    } catch (const std::exception& err) {
+        std::cerr << "Internal error: " << err.what() << "\n";
+        return 1;
+    }
+}
+
+int runRepl(size_t maxParserDepth, dragon::RuntimeConfig runtimeConfig) {
+    std::cout << "Dragon v" << DRAGON_VERSION << " REPL (type :help for commands, :quit or Ctrl+D to exit)\n";
+    dragon::Interpreter interpreter(runtimeConfig);
+    std::string buffer;
+
+    while (true) {
+        std::cout << (buffer.empty() ? "dragon> " : "...     ") << std::flush;
+        std::string line;
+        if (!std::getline(std::cin, line)) {
+            if (!buffer.empty()) {
+                std::cerr << "\nSyntax error: unexpected EOF in multiline input\n";
+            } else {
+                std::cout << "\n";
+            }
+            break;
+        }
+
+        if (buffer.empty()) {
+            if (line == ":quit" || line == ":exit") {
+                break;
+            }
+            if (line == ":help") {
+                std::cout << "REPL commands:\n"
+                          << "  :help    Show this help\n"
+                          << "  :quit    Exit the REPL\n"
+                          << "  :exit    Exit the REPL\n";
+                continue;
+            }
+        }
+
+        buffer += line + "\n";
+        if (hasUnclosedDelimiters(buffer)) {
+            continue;
+        }
+
+        std::string input = std::move(buffer);
+        buffer.clear();
+
+        if (input.find_first_not_of(" \t\r\n") == std::string::npos) {
+            continue;
+        }
+
+        try {
+            auto tokens = dragon::tokenize(input, "<repl>");
+            auto program = dragon::parse(tokens, maxParserDepth);
+            dragon::SemanticAnalyzer semantic;
+            semantic.analyze(program);
+
+            interpreter.resetSteps();
+            if (program.statements.size() == 1) {
+                if (auto* exprStmt = dynamic_cast<const dragon::ExprStmt*>(program.statements[0].get())) {
+                    dragon::Value val = interpreter.evaluateExpression(exprStmt->expr.get());
+                    if (!val.isNull()) {
+                        std::cout << val.toString() << "\n";
+                    }
+                    continue;
+                }
+            }
+            interpreter.execute(program, true);
+        } catch (const dragon::ParseErrorCollection& errs) {
+            for (const auto& e : errs.errors()) {
+                std::cerr << dragon::formatDiagnostic(e, input) << "\n";
+            }
+        } catch (const dragon::SemanticErrorCollection& errs) {
+            for (const auto& e : errs.errors()) {
+                std::cerr << dragon::formatDiagnostic(e, input) << "\n";
+            }
+        } catch (const dragon::DragonError& err) {
+            std::cerr << dragon::formatDiagnostic(err, input) << "\n";
+        } catch (const std::exception& err) {
+            std::cerr << "Internal error: " << err.what() << "\n";
+        }
+    }
+    return 0;
+}
+
+bool parseSizeArg(const std::string& val, size_t& out) {
+    if (val.empty()) return false;
+    try {
+        size_t idx = 0;
+        unsigned long long parsed = std::stoull(val, &idx, 10);
+        if (idx != val.size()) return false;
+        out = static_cast<size_t>(parsed);
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+} // namespace
+
+int main(int argc, char* argv[]) {
+    bool replMode = false;
+    bool checkOnly = false;
+    bool dumpTokens = false;
+    bool dumpAstFlag = false;
+    size_t maxDepth = 256;
+    dragon::RuntimeConfig runtimeConfig;
+    std::string targetFile;
+
+    for (int i = 1; i < argc; ++i) {
+        std::string arg = argv[i];
+        if (arg == "-h" || arg == "--help") {
+            printHelp();
+            return 0;
+        }
+        if (arg == "-v" || arg == "--version") {
+            std::cout << "dragon " << DRAGON_VERSION << "\n";
+            return 0;
+        }
+        if (arg == "--repl") {
+            replMode = true;
+            continue;
+        }
+        if (arg == "--check") {
+            checkOnly = true;
+            continue;
+        }
+        if (arg == "--dump-tokens") {
+            dumpTokens = true;
+            continue;
+        }
+        if (arg == "--dump-ast") {
+            dumpAstFlag = true;
+            continue;
+        }
+        if (arg == "--max-depth") {
+            if (i + 1 >= argc || !parseSizeArg(argv[++i], maxDepth) || maxDepth == 0) {
+                std::cerr << "Invalid value for --max-depth (must be positive integer)\n";
+                return 1;
+            }
+            runtimeConfig.maxCallDepth = maxDepth;
+            continue;
+        }
+        if (arg == "--max-steps") {
+            if (i + 1 >= argc || !parseSizeArg(argv[++i], runtimeConfig.maxSteps)) {
+                std::cerr << "Invalid value for --max-steps (must be non-negative integer)\n";
+                return 1;
+            }
+            continue;
+        }
+        if (!arg.empty() && arg[0] == '-') {
+            std::cerr << "Unknown option: " << arg << "\n";
+            std::cerr << "Run 'dragon --help' for usage.\n";
+            return 1;
+        }
+        if (!targetFile.empty()) {
+            std::cerr << "Unexpected extra argument: " << arg << "\n";
+            return 1;
+        }
+        targetFile = arg;
+    }
+
+    if (replMode || (targetFile.empty() && !checkOnly && !dumpTokens && !dumpAstFlag)) {
+        if (!targetFile.empty()) {
+            std::cerr << "Cannot combine --repl with a script file\n";
+            return 1;
+        }
+        return runRepl(maxDepth, runtimeConfig);
+    }
+
+    if (targetFile.empty()) {
+        std::cerr << "Expected a <file.drn> argument\n";
         return 1;
     }
 
-    return 0;
+    std::string source;
+    std::string ioErr;
+    if (!readFileChecked(targetFile, source, ioErr)) {
+        std::cerr << ioErr << "\n";
+        return 1;
+    }
+
+    return runSource(source, targetFile, maxDepth, runtimeConfig, checkOnly, dumpTokens, dumpAstFlag);
 }
