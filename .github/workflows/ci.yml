@@ -51,27 +51,25 @@ jobs:
       - name: Build
         run: cmake --build build --parallel
 
-      - name: Run CTest (unit + CLI integration tests)
+      - name: Run CTest (unit, fuzz_smoke, CLI integration tests)
         run: ctest --test-dir build --output-on-failure
 
-      - name: Validate example programs
+      - name: Validate example programs on Tree-Walk and VM
         run: |
-          ./build/dragon examples/hello.drn
-          ./build/dragon examples/arithmetic.drn
-          ./build/dragon examples/control_flow.drn
-          ./build/dragon examples/factorial.drn
-          ./build/dragon examples/fibonacci.drn
-          ./build/dragon examples/primes.drn
-          ./build/dragon examples/lists_sorting_search.drn
-          printf "Dragon\n" | ./build/dragon examples/interactive_input.drn
+          for f in examples/hello.drn examples/arithmetic.drn examples/control_flow.drn examples/factorial.drn examples/fibonacci.drn examples/primes.drn examples/lists_sorting_search.drn examples/ecosystem_demo.drn; do
+            ./build/dragon --engine=tree "$f" >/dev/null
+            ./build/dragon --engine=vm "$f" >/dev/null
+          done
+          ./build/dragon fmt --check examples/factorial.drn
+          printf "Dragon\n" | ./build/dragon examples/interactive_input.drn >/dev/null
           set +e
-          ./build/dragon examples/error_demo.drn
+          ./build/dragon examples/error_demo.drn 2>/dev/null
           code=$?
           set -e
           test "$code" -eq 5
 
   sanitizers:
-    name: Linux Clang ASan + UBSan
+    name: Linux Clang ASan + UBSan + LSan
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -86,5 +84,5 @@ jobs:
       - name: Build
         run: cmake --build build-asan --parallel
 
-      - name: Run CTest with Sanitizers
+      - name: Run CTest with Sanitizers (including fuzz_smoke)
         run: ctest --test-dir build-asan --output-on-failure

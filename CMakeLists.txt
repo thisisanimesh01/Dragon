@@ -62,7 +62,16 @@ if(DRAGON_BUILD_TESTS)
         target_compile_options(dragon_unit_tests PRIVATE -Wall -Wextra -Wpedantic)
     endif()
 
+    add_executable(dragon_fuzz_smoke tests/fuzz_smoke.cpp)
+    target_link_libraries(dragon_fuzz_smoke PRIVATE dragon_core)
+    if(MSVC)
+        target_compile_options(dragon_fuzz_smoke PRIVATE /W4)
+    else()
+        target_compile_options(dragon_fuzz_smoke PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+
     add_test(NAME unit_tests COMMAND dragon_unit_tests)
+    add_test(NAME fuzz_smoke COMMAND dragon_fuzz_smoke)
 
     find_program(BASH_EXECUTABLE bash)
     if(BASH_EXECUTABLE)
@@ -73,3 +82,6 @@ if(DRAGON_BUILD_TESTS)
         )
     endif()
 endif()
+
+include(GNUInstallDirs)
+install(TARGETS dragon RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

@@ -1,0 +1,97 @@
+{
+  "binary": "./build/dragon",
+  "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "machine": "arm64",
+  "iterations": 5,
+  "workloads": {
+    "startup_hello": {
+      "tree": {
+        "median_ms": 3.74,
+        "min_ms": 3.56,
+        "max_ms": 4.26,
+        "stdev_ms": 0.26
+      },
+      "vm": {
+        "median_ms": 3.92,
+        "min_ms": 3.23,
+        "max_ms": 4.85,
+        "stdev_ms": 0.68
+      },
+      "vm_speedup": 0.95
+    },
+    "loop_arithmetic_50k": {
+      "tree": {
+        "median_ms": 150.81,
+        "min_ms": 149.48,
+        "max_ms": 152.69,
+        "stdev_ms": 1.44
+      },
+      "vm": {
+        "median_ms": 48.34,
+        "min_ms": 48.25,
+        "max_ms": 48.92,
+        "stdev_ms": 0.29
+      },
+      "vm_speedup": 3.12
+    },
+    "fib_recursive_22": {
+      "tree": {
+        "median_ms": 3084.05,
+        "min_ms": 3042.3,
+        "max_ms": 3117.52,
+        "stdev_ms": 34.04
+      },
+      "vm": {
+        "median_ms": 30.65,
+        "min_ms": 30.33,
+        "max_ms": 33.82,
+        "stdev_ms": 1.44
+      },
+      "vm_speedup": 100.62
+    },
+    "list_ops_5k": {
+      "tree": {
+        "median_ms": 21.0,
+        "min_ms": 20.33,
+        "max_ms": 23.31,
+        "stdev_ms": 1.2
+      },
+      "vm": {
+        "median_ms": 12.5,
+        "min_ms": 12.21,
+        "max_ms": 13.03,
+        "stdev_ms": 0.39
+      },
+      "vm_speedup": 1.68
+    },
+    "prime_sieve_1500": {
+      "tree": {
+        "median_ms": 110.64,
+        "min_ms": 105.71,
+        "max_ms": 121.44,
+        "stdev_ms": 6.12
+      },
+      "vm": {
+        "median_ms": 12.48,
+        "min_ms": 11.24,
+        "max_ms": 13.54,
+        "stdev_ms": 0.98
+      },
+      "vm_speedup": 8.87
+    }
+  },
+  "python3_reference": {
+    "fib_recursive_22": {
+      "median_ms": 24.83,
+      "min_ms": 24.26,
+      "max_ms": 25.82,
+      "stdev_ms": 0.57
+    },
+    "loop_arithmetic_50k": {
+      "median_ms": 29.33,
+      "min_ms": 28.86,
+      "max_ms": 39.83,
+      "stdev_ms": 4.78
+    }
+  }
+}

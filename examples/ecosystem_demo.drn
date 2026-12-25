@@ -1,0 +1,32 @@
+// Comprehensive v0.2.0 ecosystem demo: structs, lambdas, std/json, std/collections, try/catch
+import "std/json" as json
+import "std/collections" as col
+
+struct Task {
+    title, priority
+    def summary() {
+        return "[P${this.priority}] ${this.title}"
+    }
+}
+
+let tasks = [
+    Task("Harden Runtime", 1),
+    Task("Build Bytecode VM", 1),
+    Task("Write Docs", 2)
+]
+
+let high = col.filter(tasks, fn(t) => t.priority == 1)
+for t in high {
+    say t.summary()
+}
+
+let payload = json.stringify({"project": "Dragon", "version": "0.2.0-rc1", "count": len(tasks)})
+say payload
+
+try {
+    let parsed = json.parse(payload)
+    say "Parsed project: ${parsed["project"]}"
+    throw "demo_handled"
+} catch e {
+    say "Caught: ${e}"
+}

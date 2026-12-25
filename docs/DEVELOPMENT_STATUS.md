@@ -23,12 +23,12 @@
 | DRAGON-22 | Formatter & Linter | DONE | `dragon fmt [--check]` and `dragon lint` |
 | DRAGON-23 | Language Server (LSP) | DONE | `dragon lsp` JSON-RPC 2.0 server with diagnostics, completion, hover, symbols |
 | DRAGON-24 | VS Code Extension | DONE | `editors/vscode/` TextMate grammar, snippets, commands, config |
-| DRAGON-25 | Performance Engineering | IN PROGRESS | Tree-walk vs VM vs Python3 benchmarks |
-| DRAGON-26 | Comprehensive Testing & Fuzzing | PENDING | Unit, integration, differential, conformance, fuzzing |
-| DRAGON-27 | Security & Reliability Audit | PENDING | Threat model, ASan/UBSan/LSan, fuzz smoke |
-| DRAGON-28 | Build System & Platform Support | PENDING | CMake install/uninstall, coverage, multi-OS |
-| DRAGON-29 | GitHub Actions & Automation | PENDING | Multi-platform CI, fuzz, fmt, docs |
-| DRAGON-30 | Professional Documentation | PENDING | README, guides, CHANGELOG, CONTRIBUTING, SECURITY, GitHub Pages |
-| DRAGON-31 | Real-World Demonstrations | PENDING | End-to-end demo projects & script |
-| DRAGON-32 | Resume & Interview Readiness | PENDING | Evidence-backed bullets & Q&A |
-| DRAGON-33 | Final Independent Release Audit | PENDING | Subsystem maturity classification & GO/NO-GO |
+| DRAGON-25 | Performance Engineering | DONE | Tree-walk vs VM vs Python3 benchmarks (`100.62x` VM speedup on `fib_recursive_22`) |
+| DRAGON-26 | Comprehensive Testing & Fuzzing | DONE | `unit_tests`, `fuzz_smoke` (2,500 deterministic iterations), `cli_integration_tests` |
+| DRAGON-27 | Security & Reliability Audit | DONE | `SECURITY.md`, ASan/UBSan/LSan clean, bounds & containment verified |
+| DRAGON-28 | Build System & Platform Support | DONE | CMake + install targets, Makefile, macOS ARM64 & Linux GCC/Clang |
+| DRAGON-29 | GitHub Actions & Automation | DONE | 5-job CI matrix including `fuzz_smoke`, `fmt --check`, and LSan |
+| DRAGON-30 | Professional Documentation | DONE | `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, `docs/site/index.html` |
+| DRAGON-31 | Real-World Demonstrations | DONE | `examples/ecosystem_demo.drn` & `scripts/demo.sh` verified on both engines |
+| DRAGON-32 | Resume & Interview Readiness | DONE | `docs/PLACEMENT_READINESS.md` updated with VM/GC/benchmark evidence |
+| DRAGON-33 | Final Independent Release Audit | DONE | All subsystems classified; `v0.2.0-rc1` ready for PR review |
