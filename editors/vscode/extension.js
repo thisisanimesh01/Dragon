@@ -107,16 +107,22 @@ function startLsp(context) {
   }
 }
 
-function runInTerminal(engineFlag) {
+function runDragonFile(engineFlag) {
   if (!vscode.workspace.isTrusted) {
     vscode.window.showWarningMessage("Dragon execution is disabled in untrusted workspaces.");
     return;
   }
   const editor = vscode.window.activeTextEditor;
   if (!editor) return;
-  const term = vscode.window.activeTerminal || vscode.window.createTerminal("Dragon");
-  term.show(true);
-  term.sendText(`"${getDragonPath()}" ${engineFlag} "${editor.document.fileName}"`);
+  const exec = new vscode.ProcessExecution(getDragonPath(), [engineFlag, editor.document.fileName]);
+  const task = new vscode.Task(
+    { type: "dragon" },
+    vscode.TaskScope.Workspace,
+    `Dragon (${engineFlag})`,
+    "dragon",
+    exec
+  );
+  vscode.tasks.executeTask(task);
 }
 
 function activate(context) {
@@ -202,8 +208,8 @@ function activate(context) {
         }
       }
     }),
-    vscode.commands.registerCommand("dragon.runFile", () => runInTerminal("--engine=tree")),
-    vscode.commands.registerCommand("dragon.runFileVm", () => runInTerminal("--engine=vm")),
+    vscode.commands.registerCommand("dragon.runFile", () => runDragonFile("--engine=tree")),
+    vscode.commands.registerCommand("dragon.runFileVm", () => runDragonFile("--engine=vm")),
     vscode.commands.registerCommand("dragon.formatFile", () => vscode.commands.executeCommand("editor.action.formatDocument")),
     vscode.commands.registerCommand("dragon.lintFile", () => {
       if (!vscode.workspace.isTrusted) return;

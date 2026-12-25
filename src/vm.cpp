@@ -383,7 +383,13 @@ void DragonVM::callClosure(GcClosure* closure, uint8_t argCount, const SourceSpa
         uint16_t dpIdx = proto->defaultProtos[i];
         if (dpIdx != 0xFFFF) {
             const auto& mod = loadedModules_.back();
+            if (dpIdx >= mod.protos.size()) {
+                vmError(span, "Default parameter prototype index out of bounds");
+            }
             GcClosure* defCl = gc_.allocate<GcClosure>(&mod.protos[dpIdx]);
+            if (defCl->proto->upvalueCount > closure->upvalues.size()) {
+                vmError(span, "Default parameter upvalue count exceeds closure upvalues");
+            }
             for (size_t u = 0; u < defCl->proto->upvalueCount; ++u) {
                 defCl->upvalues.push_back(closure->upvalues[u]);
             }
@@ -593,14 +599,20 @@ Value DragonVM::runLoop(size_t targetFrameDepth) {
                 case OpCode::OP_CLOSURE: {
                     uint16_t protoIdx = readU16(frame);
                     const BytecodeModule& mod = loadedModules_.back();
+                    if (protoIdx >= mod.protos.size()) vmError(span, "Closure prototype index out of bounds");
                     const FunctionProto* p = &mod.protos[protoIdx];
                     GcClosure* cl = gc_.allocate<GcClosure>(p);
                     for (uint16_t i = 0; i < p->upvalueCount; ++i) {
                         bool isLocal = chunk.code[frame.ip++] != 0;
                         uint16_t idx = readU16(frame);
                         if (isLocal) {
-                            cl->upvalues.push_back(captureUpvalue(frame.baseSlot + idx));
+                            size_t slot = frame.baseSlot + idx;
+                            if (slot >= stack_.size()) vmError(span, "Closure local upvalue slot out of bounds");
+                            cl->upvalues.push_back(captureUpvalue(slot));
                         } else {
+                            if (idx >= frame.closure->upvalues.size()) {
+                                vmError(span, "Closure parent upvalue index out of bounds");
+                            }
                             cl->upvalues.push_back(frame.closure->upvalues[idx]);
                         }
                     }
@@ -897,6 +909,7 @@ Value DragonVM::runLoop(size_t targetFrameDepth) {
                 }
                 case OpCode::OP_INTERP: {
                     uint16_t count = readU16(frame);
+                    if (stack_.size() < frame.baseSlot + count) vmError(span, "Stack underflow in OP_INTERP");
                     std::vector<std::string> parts(count);
                     for (int i = static_cast<int>(count) - 1; i >= 0; --i) {
                         parts[static_cast<size_t>(i)] = pop().toString();

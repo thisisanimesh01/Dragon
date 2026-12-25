@@ -919,6 +919,81 @@ TEST_CASE(stabilization_bytecode_verifier_rejects_malformed) {
     }
 }
 
+TEST_CASE(final_safety_closure_upvalue_and_default_bounds) {
+    // 1. OP_CLOSURE with out-of-bounds non-local upvalue index
+    {
+        BytecodeModule m;
+        FunctionProto mainFn;
+        mainFn.name = "main";
+        mainFn.upvalueCount = 0;
+        mainFn.chunk.write(static_cast<uint8_t>(OpCode::OP_CLOSURE), SourceSpan{});
+        mainFn.chunk.writeUint16(1, SourceSpan{});
+        mainFn.chunk.write(0, SourceSpan{}); // isLocal = 0
+        mainFn.chunk.writeUint16(5, SourceSpan{}); // idx = 5 >= mainFn.upvalueCount (0)
+        mainFn.chunk.write(static_cast<uint8_t>(OpCode::OP_RETURN), SourceSpan{});
+
+        FunctionProto child;
+        child.name = "child";
+        child.upvalueCount = 1;
+        child.upvalues.push_back(UpvalueDesc{false, 5});
+        child.chunk.write(static_cast<uint8_t>(OpCode::OP_NULL), SourceSpan{});
+        child.chunk.write(static_cast<uint8_t>(OpCode::OP_RETURN), SourceSpan{});
+
+        m.protos.push_back(std::move(mainFn));
+        m.protos.push_back(std::move(child));
+        requireThrows<DragonError>([&]() { verifyBytecodeModule(m); }, "oob non-local upvalue");
+    }
+
+    // 2. OP_CLOSURE with out-of-bounds local stack slot at runtime
+    {
+        BytecodeModule m;
+        FunctionProto mainFn;
+        mainFn.name = "main";
+        mainFn.chunk.write(static_cast<uint8_t>(OpCode::OP_CLOSURE), SourceSpan{});
+        mainFn.chunk.writeUint16(1, SourceSpan{});
+        mainFn.chunk.write(1, SourceSpan{}); // isLocal = 1
+        mainFn.chunk.writeUint16(99, SourceSpan{}); // slot 99 out of stack bounds
+        mainFn.chunk.write(static_cast<uint8_t>(OpCode::OP_RETURN), SourceSpan{});
+
+        FunctionProto child;
+        child.name = "child";
+        child.upvalueCount = 1;
+        child.upvalues.push_back(UpvalueDesc{true, 99});
+        child.chunk.write(static_cast<uint8_t>(OpCode::OP_NULL), SourceSpan{});
+        child.chunk.write(static_cast<uint8_t>(OpCode::OP_RETURN), SourceSpan{});
+
+        m.protos.push_back(std::move(mainFn));
+        m.protos.push_back(std::move(child));
+        DragonVM vm;
+        requireThrows<DragonError>([&]() { vm.execute(m); }, "oob local upvalue slot");
+    }
+
+    // 3. Default parameter thunk with upvalueCount exceeding enclosing function
+    {
+        BytecodeModule m;
+        FunctionProto mainFn;
+        mainFn.name = "main";
+        mainFn.minArity = 0;
+        mainFn.maxArity = 1;
+        mainFn.upvalueCount = 0;
+        mainFn.defaultProtos.push_back(1);
+        mainFn.chunk.write(static_cast<uint8_t>(OpCode::OP_NULL), SourceSpan{});
+        mainFn.chunk.write(static_cast<uint8_t>(OpCode::OP_RETURN), SourceSpan{});
+
+        FunctionProto defThunk;
+        defThunk.name = "main$default_x";
+        defThunk.upvalueCount = 2;
+        defThunk.upvalues.push_back(UpvalueDesc{false, 0});
+        defThunk.upvalues.push_back(UpvalueDesc{false, 1});
+        defThunk.chunk.write(static_cast<uint8_t>(OpCode::OP_NULL), SourceSpan{});
+        defThunk.chunk.write(static_cast<uint8_t>(OpCode::OP_RETURN), SourceSpan{});
+
+        m.protos.push_back(std::move(mainFn));
+        m.protos.push_back(std::move(defThunk));
+        requireThrows<DragonError>([&]() { verifyBytecodeModule(m); }, "default thunk upvalue mismatch");
+    }
+}
+
 } // namespace
 
 int main() {

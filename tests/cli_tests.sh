@@ -62,4 +62,8 @@ echo "[CLI] Testing REPL persistence, multiline, and error recovery..."
 REPL_OUT=$(printf "let x = 10\ndef add(a, b) {\nreturn a + b\n}\n1 / 0\nsay add(x, 5)\n:quit\n" | "$DRAGON_BIN" --repl 2>/dev/null)
 echo "$REPL_OUT" | grep -q "15"
 
+echo "[CLI] Verifying VS Code extension uses ProcessExecution (no sendText shell interpolation)..."
+! grep -q "sendText" editors/vscode/extension.js
+grep -q "ProcessExecution" editors/vscode/extension.js
+
 echo "[CLI] All CLI and REPL integration tests passed."

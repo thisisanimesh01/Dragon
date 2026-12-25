@@ -370,9 +370,17 @@ void verifyBytecodeModule(const BytecodeModule& mod, const std::string& filename
             fail(1, "Constant pool exceeds 65535 entries");
         }
         for (uint16_t dp : proto.defaultProtos) {
-            if (dp != 0xFFFF && dp >= mod.protos.size()) {
-                fail(1, "Default parameter prototype index out of bounds");
+            if (dp != 0xFFFF) {
+                if (dp >= mod.protos.size()) {
+                    fail(1, "Default parameter prototype index out of bounds");
+                }
+                if (mod.protos[dp].upvalueCount > proto.upvalueCount) {
+                    fail(1, "Default parameter thunk upvalue count exceeds enclosing function");
+                }
             }
+        }
+        if (proto.hasVariadic && proto.defaultProtos.empty()) {
+            fail(1, "Variadic prototype missing parameter metadata");
         }
         if (proto.upvalues.size() != proto.upvalueCount) {
             fail(1, "Upvalue count mismatch in prototype");
@@ -470,7 +478,10 @@ void verifyBytecodeModule(const BytecodeModule& mod, const std::string& filename
                     for (size_t u = 0; u < uvCount; ++u) {
                         uint8_t isLoc = code[ip++];
                         if (isLoc > 1) fail(line, "Invalid upvalue locality flag");
-                        ip += 2;
+                        uint16_t uvIdx = getU16();
+                        if (isLoc == 0 && uvIdx >= proto.upvalueCount) {
+                            fail(line, "Closure non-local upvalue index out of bounds");
+                        }
                     }
                     break;
                 }
