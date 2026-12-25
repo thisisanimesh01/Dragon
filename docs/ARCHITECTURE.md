@@ -78,6 +78,16 @@ flowchart BT
 ## 5. Function Invocation and Call Stack
 
 ```mermaid
+flowchart LR
+    AST["Validated AST"] --> Compiler["BytecodeCompiler (src/compiler.cpp)"]
+    Compiler -->|"BytecodeModule (.drnc)"| VM["DragonVM (src/vm.cpp)"]
+    VM <-->|"Operand Stack & Call Frames"| Stack["Value Stack"]
+    VM -->|"Allocate / Trace Roots"| GC["GcHeap Mark-and-Sweep (src/gc.cpp)"]
+    VM -->|"Stdlib & Modules"| Mod["ModuleLoader & Stdlib"]
+```
+
+
+```mermaid
 sequenceDiagram
     participant Caller as Interpreter::evalCall
     participant Fn as UserFunction::call

@@ -3,6 +3,7 @@
 
 #include "ast.h"
 #include "environment.h"
+#include "module_loader.h"
 #include "value.h"
 #include <cstddef>
 #include <memory>
@@ -14,6 +15,8 @@ namespace dragon {
 struct RuntimeConfig {
     size_t maxCallDepth = 256;
     size_t maxSteps = 10000000; // 0 = unlimited
+    std::string sandboxRoot;
+    std::vector<std::string> modulePaths;
 };
 
 class Interpreter {
@@ -22,9 +25,12 @@ public:
     ~Interpreter();
 
     void execute(const Program& program, bool allowGlobalRedefine = false);
+    void executeModule(const Program& program, const ModulePtr& mod);
     Value evaluateExpression(const Expr* expr);
 
     const std::shared_ptr<Environment>& globals() const { return globals_; }
+    ModuleLoader& moduleLoader() { return moduleLoader_; }
+    const ModuleLoader& moduleLoader() const { return moduleLoader_; }
     size_t stepsExecuted() const { return steps_; }
     void resetSteps() { steps_ = 0; }
 
@@ -34,6 +40,8 @@ private:
     RuntimeConfig config_;
     std::shared_ptr<Environment> globals_;
     std::shared_ptr<Environment> env_;
+    ModuleLoader moduleLoader_;
+    ModulePtr currentModule_;
     std::vector<std::weak_ptr<Environment>> allEnvs_;
     size_t nextPruneSize_ = 1024;
     size_t nextCycleCollectSize_ = 2048;
@@ -51,10 +59,13 @@ private:
     Value evalExpr(const Expr* expr);
     Value evalUnary(const UnaryExpr* expr);
     Value evalBinary(const BinaryExpr* expr);
+    Value applyBinaryOp(const std::string& op, const Value& left, const Value& right, const SourceSpan& span);
     Value evalLogical(const LogicalExpr* expr);
     Value evalAssign(const AssignExpr* expr);
     Value evalCall(const CallExpr* expr);
     Value evalIndex(const IndexExpr* expr);
+    Value evalSlice(const SliceExpr* expr);
+    Value evalMember(const MemberExpr* expr);
 
     [[noreturn]] void runtimeError(const SourceSpan& span, const std::string& message);
 };

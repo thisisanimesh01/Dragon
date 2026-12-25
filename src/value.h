@@ -6,6 +6,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <variant>
 #include <vector>
 
@@ -13,8 +14,16 @@ namespace dragon {
 
 class Interpreter;
 struct Value;
+struct MapData;
+struct StructType;
+struct StructInstance;
+struct ModuleData;
 
 using ListPtr = std::shared_ptr<std::vector<Value>>;
+using MapPtr = std::shared_ptr<MapData>;
+using StructTypePtr = std::shared_ptr<StructType>;
+using StructInstancePtr = std::shared_ptr<StructInstance>;
+using ModulePtr = std::shared_ptr<ModuleData>;
 
 class Callable {
 public:
@@ -37,7 +46,11 @@ struct Value {
         bool,
         std::string,
         ListPtr,
-        CallablePtr>;
+        MapPtr,
+        CallablePtr,
+        StructTypePtr,
+        StructInstancePtr,
+        ModulePtr>;
 
     VariantType data;
 
@@ -49,7 +62,11 @@ struct Value {
     Value(std::string v) : data(std::move(v)) {}
     Value(const char* v) : data(std::string(v)) {}
     Value(ListPtr v) : data(std::move(v)) {}
+    Value(MapPtr v) : data(std::move(v)) {}
     Value(CallablePtr v) : data(std::move(v)) {}
+    Value(StructTypePtr v) : data(std::move(v)) {}
+    Value(StructInstancePtr v) : data(std::move(v)) {}
+    Value(ModulePtr v) : data(std::move(v)) {}
 
     bool isNull() const { return std::holds_alternative<std::monostate>(data); }
     bool isInt() const { return std::holds_alternative<int64_t>(data); }
@@ -58,7 +75,11 @@ struct Value {
     bool isBool() const { return std::holds_alternative<bool>(data); }
     bool isString() const { return std::holds_alternative<std::string>(data); }
     bool isList() const { return std::holds_alternative<ListPtr>(data); }
+    bool isMap() const { return std::holds_alternative<MapPtr>(data); }
     bool isCallable() const { return std::holds_alternative<CallablePtr>(data); }
+    bool isStructType() const { return std::holds_alternative<StructTypePtr>(data); }
+    bool isStructInstance() const { return std::holds_alternative<StructInstancePtr>(data); }
+    bool isModule() const { return std::holds_alternative<ModulePtr>(data); }
 
     int64_t asInt() const { return std::get<int64_t>(data); }
     double asFloat() const { return std::get<double>(data); }
@@ -66,7 +87,11 @@ struct Value {
     bool asBool() const { return std::get<bool>(data); }
     const std::string& asString() const { return std::get<std::string>(data); }
     const ListPtr& asList() const { return std::get<ListPtr>(data); }
+    const MapPtr& asMap() const { return std::get<MapPtr>(data); }
     const CallablePtr& asCallable() const { return std::get<CallablePtr>(data); }
+    const StructTypePtr& asStructType() const { return std::get<StructTypePtr>(data); }
+    const StructInstancePtr& asStructInstance() const { return std::get<StructInstancePtr>(data); }
+    const ModulePtr& asModule() const { return std::get<ModulePtr>(data); }
 
     std::string typeName() const;
     std::string toString() const;
@@ -74,11 +99,43 @@ struct Value {
     bool equals(const Value& other) const;
 };
 
-// Exact numeric comparison: returns -1, 0, or 1; sets unordered=true if either is NaN.
-int compareNumbers(const Value& a, const Value& b, bool& unordered);
+using MapKey = std::variant<std::monostate, int64_t, bool, std::string>;
 
-// Returns true if storing `candidate` inside `targetList` would create a cycle.
-bool wouldCreateListCycle(const std::vector<Value>* targetList, const Value& candidate);
+struct MapData {
+    std::unordered_map<MapKey, Value> entries;
+};
+
+bool toMapKey(const Value& v, MapKey& outKey);
+Value mapKeyToValue(const MapKey& key);
+
+struct StructType : public Callable, public std::enable_shared_from_this<StructType> {
+    std::string structName;
+    std::vector<std::string> fields;
+    std::unordered_map<std::string, CallablePtr> methods;
+
+    StructType(std::string n,
+               std::vector<std::string> f,
+               std::unordered_map<std::string, CallablePtr> m)
+        : structName(std::move(n)), fields(std::move(f)), methods(std::move(m)) {}
+
+    std::string name() const override { return structName; }
+    size_t minArity() const override { return fields.size(); }
+    size_t maxArity() const override { return fields.size(); }
+    Value call(Interpreter& interpreter,
+               const std::vector<Value>& args,
+               const SourceSpan& callSpan) override;
+};
+
+struct StructInstance {
+    StructTypePtr type;
+    std::unordered_map<std::string, Value> fields;
+};
+
+struct ModuleData {
+    std::string name;
+    std::string canonicalPath;
+    std::unordered_map<std::string, Value> exports;
+};
 
 class BuiltinFunction : public Callable {
 public:
@@ -102,6 +159,9 @@ private:
     size_t maxArity_;
     NativeFn fn_;
 };
+
+int compareNumbers(const Value& a, const Value& b, bool& unordered);
+bool wouldCreateContainerCycle(const void* targetPtr, const Value& candidate);
 
 } // namespace dragon
 

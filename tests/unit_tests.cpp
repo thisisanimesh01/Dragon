@@ -1,11 +1,19 @@
 #include "ast.h"
+#include "bytecode.h"
+#include "compiler.h"
+#include "devtools.h"
 #include "diagnostic.h"
 #include "interpreter.h"
 #include "lexer.h"
+#include "lsp.h"
 #include "parser.h"
+#include "pkg_manager.h"
 #include "semantic.h"
+#include "vm.h"
 
 #include <cassert>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
@@ -35,6 +43,19 @@ std::string runCode(const std::string& code, RuntimeConfig cfg = {}) {
     sem.analyze(prog);
     Interpreter interp(cfg);
     interp.execute(prog);
+    return cap.str();
+}
+
+std::string runVmCode(const std::string& code, RuntimeConfig cfg = {}) {
+    StdoutCapture cap;
+    auto tokens = tokenize(code, "<test>");
+    auto prog = parse(tokens);
+    SemanticAnalyzer sem;
+    sem.analyze(prog);
+    BytecodeCompiler compiler;
+    auto mod = compiler.compile(prog, "<test>");
+    DragonVM vm(cfg);
+    vm.execute(mod);
     return cap.str();
 }
 
@@ -371,6 +392,606 @@ TEST_CASE(regression_large_int64_min_max_equality_and_range) {
     );
     require(out == "9007199254740992\n9007199254740993\n9223372036854775806\n9223372036854775807\nfalse\n1\n",
             "large int64 comparison/range failed: " + out);
+}
+
+TEST_CASE(regression_dragon11_mixed_ordering_deep_list_dag_utf8) {
+    std::string out = runCode(
+        "say 9007199254740993 > 9007199254740992.0\n"
+        "say 9007199254740993 < 9007199254740992.0\n"
+        "say 9007199254740993 <= 9007199254740992.0\n"
+        "say 9007199254740993 >= 9007199254740992.0\n"
+        "let a = [1]\n"
+        "let b = [1]\n"
+        "let i = 0\n"
+        "while i < 30 {\n"
+        "    a = [a, a]\n"
+        "    b = [b, b]\n"
+        "    i = i + 1\n"
+        "}\n"
+        "say a == b\n"
+        "let d = [1]\n"
+        "let j = 0\n"
+        "while j < 1500 {\n"
+        "    d = [d]\n"
+        "    j = j + 1\n"
+        "}\n"
+        "say len(str(d)) > 1000\n"
+    );
+    require(out == "true\nfalse\nfalse\ntrue\ntrue\ntrue\n", "DRAGON-11 hardening failed: " + out);
+
+    // Invalid UTF-8 rejected by lexer
+    requireThrows<DragonError>([]() {
+        tokenize(std::string("let x = \"\xFF\xFE\""), "bad_utf8.drn");
+    }, "invalid UTF-8");
+    requireThrows<DragonError>([]() {
+        tokenize(std::string("let x = \"\xC0\xAF\""), "overlong_utf8.drn");
+    }, "overlong UTF-8");
+}
+
+// -------------------- H. DRAGON-13 ADVANCED FEATURES --------------------
+
+TEST_CASE(dragon13_const_and_compound_assignments) {
+    std::string out = runCode(
+        "const PI = 3\n"
+        "let x = 10\n"
+        "x += 5\n"
+        "x -= 3\n"
+        "x *= 2\n"
+        "x /= 4\n"
+        "x %= 4\n"
+        "let arr = [10, 20]\n"
+        "arr[1] += 5\n"
+        "say PI\n"
+        "say x\n"
+        "say arr[1]\n"
+    );
+    require(out == "3\n2\n25\n", "const/compound failed: " + out);
+
+    requireThrows<DragonError>([]() {
+        runCode("const C = 10\nC = 20");
+    }, "reassign const");
+    requireThrows<DragonError>([]() {
+        runCode("const C = 10\nC += 1");
+    }, "compound assign const");
+}
+
+TEST_CASE(dragon13_maps_membership_and_slicing) {
+    std::string out = runCode(
+        "let m = {\"a\": 1, \"b\": 2}\n"
+        "m[\"c\"] = 3\n"
+        "m[\"a\"] += 10\n"
+        "say m[\"a\"]\n"
+        "say len(m)\n"
+        "say \"b\" in m\n"
+        "say has(m, \"c\")\n"
+        "say del(m, \"b\")\n"
+        "say \"b\" in m\n"
+        "let xs = [10, 20, 30, 40, 50]\n"
+        "say 30 in xs\n"
+        "say \"ell\" in \"hello\"\n"
+        "say xs[1:4]\n"
+        "say xs[:2]\n"
+        "say xs[3:]\n"
+        "say \"dragon\"[1:4]\n"
+    );
+    require(out == "11\n3\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\n[20, 30, 40]\n[10, 20]\n[40, 50]\nrag\n",
+            "maps/membership/slicing failed: " + out);
+}
+
+TEST_CASE(dragon13_lambdas_defaults_and_variadics) {
+    std::string out = runCode(
+        "let doubleIt = fn(x) => x * 2\n"
+        "say doubleIt(7)\n"
+        "let add = fn(a, b = 10) { return a + b }\n"
+        "say add(5)\n"
+        "say add(5, 3)\n"
+        "def sumAll(first, ...rest) {\n"
+        "    let total = first\n"
+        "    for r in rest { total += r }\n"
+        "    return total\n"
+        "}\n"
+        "say sumAll(1)\n"
+        "say sumAll(1, 2, 3, 4)\n"
+    );
+    require(out == "14\n15\n8\n1\n10\n", "lambdas/defaults/variadics failed: " + out);
+}
+
+TEST_CASE(dragon13_try_catch_finally_throw) {
+    std::string out = runCode(
+        "let log = []\n"
+        "try {\n"
+        "    push(log, \"try\")\n"
+        "    throw \"boom\"\n"
+        "} catch e {\n"
+        "    push(log, \"catch:\" + e)\n"
+        "} finally {\n"
+        "    push(log, \"finally\")\n"
+        "}\n"
+        "try {\n"
+        "    let x = 1 / 0\n"
+        "} catch err {\n"
+        "    push(log, err[\"type\"] + \":\" + err[\"message\"])\n"
+        "}\n"
+        "say log\n"
+    );
+    require(out == "[\"try\", \"catch:boom\", \"finally\", \"runtime:Division by zero\"]\n",
+            "try/catch/finally failed: " + out);
+    requireThrows<DragonError>([]() { runCode("throw \"uncaught\""); }, "uncaught throw");
+}
+
+TEST_CASE(dragon13_structs_methods_interpolation_unicode) {
+    std::string out = runCode(
+        "struct Point {\n"
+        "    x, y\n"
+        "    def move(dx, dy) {\n"
+        "        this.x += dx\n"
+        "        this.y += dy\n"
+        "    }\n"
+        "    def normSq() {\n"
+        "        return this.x * this.x + this.y * this.y\n"
+        "    }\n"
+        "}\n"
+        "let p = Point(3, 4)\n"
+        "p.move(1, 2)\n"
+        "say \"Point(${p.x}, ${p.y}) normSq=${p.normSq()}\"\n"
+        "let u = \"Hi 🐉!\"\n"
+        "say utf8_len(u)\n"
+        "say utf8_at(u, 3)\n"
+        "say utf8_slice(u, 3, 5)\n"
+    );
+    require(out == "Point(4, 6) normSq=52\n5\n🐉\n🐉!\n",
+            "structs/interp/unicode failed: " + out);
+}
+
+// -------------------- I. DRAGON-14 & DRAGON-18 MODULES & STDLIB --------------------
+
+TEST_CASE(dragon14_18_stdlib_modules) {
+    std::string out = runCode(
+        "import \"std/math\" as m\n"
+        "import \"std/strings\" as s\n"
+        "import \"std/collections\" as c\n"
+        "import \"std/json\" as json\n"
+        "import \"std/path\" as p\n"
+        "import \"std/random\" as rng\n"
+        "import \"std/testing\" as t\n"
+        "t.assert_eq(m.round(3.6), 4)\n"
+        "t.assert_true(s.starts_with(\"dragon\", \"dra\"))\n"
+        "say s.replace(\"foo bar foo\", \"foo\", \"baz\")\n"
+        "let sq = c.map([1, 2, 3], fn(x) => x * x)\n"
+        "say c.reduce(sq, fn(a, b) => a + b, 0)\n"
+        "let obj = json.parse(\"{\\\"k\\\": [1, true, \\\"hi\\\"]}\")\n"
+        "say obj[\"k\"][2]\n"
+        "say json.stringify({\"a\": 1})\n"
+        "say p.basename(\"/tmp/demo/app.drn\")\n"
+        "rng.seed(42)\n"
+        "let r1 = rng.rand_int(1, 100)\n"
+        "rng.seed(42)\n"
+        "t.assert_eq(rng.rand_int(1, 100), r1)\n"
+    );
+    require(out == "baz bar baz\n14\nhi\n{\"a\":1}\napp.drn\n", "stdlib modules failed: " + out);
+}
+
+TEST_CASE(dragon14_local_modules_cycles_and_sandbox) {
+    namespace fs = std::filesystem;
+    fs::path tmpDir = fs::temp_directory_path() / "dragon_mod_test";
+    fs::create_directories(tmpDir);
+
+    {
+        std::ofstream f1(tmpDir / "math_ext.drn");
+        f1 << "export const FACTOR = 10\n"
+              "export def scale(x) { return x * FACTOR }\n";
+        std::ofstream f2(tmpDir / "cyc_a.drn");
+        f2 << "import \"./cyc_b.drn\"\n";
+        std::ofstream f3(tmpDir / "cyc_b.drn");
+        f3 << "import \"./cyc_a.drn\"\n";
+    }
+
+    RuntimeConfig cfg;
+    cfg.sandboxRoot = tmpDir.string();
+    cfg.modulePaths.push_back(tmpDir.string());
+
+    std::string mainCode =
+        "import \"math_ext\" as me\n"
+        "import \"math_ext\" as me2\n"
+        "say me.scale(5)\n"
+        "say me2.FACTOR\n";
+    std::string out = runCode(mainCode, cfg);
+    require(out == "50\n10\n", "local module failed: " + out);
+
+    requireThrows<DragonError>([&]() {
+        runCode("import \"cyc_a\"", cfg);
+    }, "circular module import");
+
+    requireThrows<DragonError>([&]() {
+        runCode("import \"../etc/passwd\"", cfg);
+    }, "path traversal outside sandbox");
+
+    requireThrows<DragonError>([&]() {
+        runCode("import \"https://example.com/evil.drn\"", cfg);
+    }, "remote import rejected");
+
+    fs::remove_all(tmpDir);
+}
+
+// -------------------- J. DRAGON-15/16/17 BYTECODE, VM PARITY & GC --------------------
+
+TEST_CASE(dragon15_bytecode_serialization_and_validation) {
+    auto prog = parse(tokenize("let x = 2 + 3 * 4\nsay x\n", "bc.drn"));
+    BytecodeCompiler compiler;
+    BytecodeModule mod = compiler.compile(prog, "bc.drn");
+    std::string dis = disassembleModule(mod);
+    require(dis.find("OP_CONSTANT") != std::string::npos, "disassembly missing OP_CONSTANT");
+
+    std::vector<uint8_t> bytes = serializeBytecode(mod);
+    BytecodeModule roundTrip = deserializeBytecode(bytes, "bc.drn");
+    require(roundTrip.protos.size() == mod.protos.size(), "proto count mismatch");
+
+    // Corrupted checksum rejected
+    auto badChecksum = bytes;
+    badChecksum[bytes.size() - 1] ^= 0xFF;
+    requireThrows<DragonError>([&]() { deserializeBytecode(badChecksum); }, "corrupted checksum");
+
+    // Truncated file rejected
+    std::vector<uint8_t> truncated(bytes.begin(), bytes.begin() + 6);
+    requireThrows<DragonError>([&]() { deserializeBytecode(truncated); }, "truncated drnc");
+}
+
+TEST_CASE(dragon16_differential_tree_vs_vm_parity) {
+    const std::vector<std::string> programs = {
+        "say 2 + 3 * 4\nsay (2 + 3) * 4\nsay 10 - 3 - 2\nsay -5 + 3\n",
+        "let x = 10\n{ let x = 20\nsay x }\nsay x\n",
+        "def fact(n) { if n <= 1 { return 1 }\nreturn n * fact(n - 1) }\nsay fact(6)\n",
+        "def makeCounter(s) {\nlet c = s\ndef inc() { c += 1\nreturn c }\nreturn inc\n}\n"
+        "let f = makeCounter(10)\nsay f()\nsay f()\n",
+        "let sum = 0\nfor i in [1, 2, 3, 4, 5] {\nif i == 3 { continue }\nsum += i\n}\nsay sum\n",
+        "let m = {\"a\": 1, \"b\": 2}\nm[\"a\"] += 9\nsay m[\"a\"]\nsay \"b\" in m\n",
+        "let sq = fn(x, k = 2) => x * k\nsay sq(5)\nsay sq(5, 3)\n",
+        "def sumVar(a, ...rest) { let t = a\nfor r in rest { t += r }\nreturn t }\nsay sumVar(1, 2, 3, 4)\n",
+        "struct Vec { x, y\n def normSq() { return this.x * this.x + this.y * this.y } }\n"
+        "let v = Vec(3, 4)\nv.x += 1\nsay \"${v.x},${v.y}:${v.normSq()}\"\n",
+        "try { throw \"err\" } catch e { say e }\n"
+        "try { let z = 1 / 0 } catch e { say e[\"type\"] }\n",
+        "import \"std/math\" as m\nimport \"std/collections\" as c\n"
+        "say m.round(3.6)\nsay c.map([1, 2, 3], fn(x) => x + 1)\n",
+    };
+
+    for (size_t i = 0; i < programs.size(); ++i) {
+        std::string treeOut = runCode(programs[i]);
+        std::string vmOut = runVmCode(programs[i]);
+        require(treeOut == vmOut,
+                "Parity mismatch on program #" + std::to_string(i) +
+                "\nTree:\n" + treeOut + "\nVM:\n" + vmOut);
+    }
+}
+
+TEST_CASE(dragon17_vm_gc_reclamation_and_stress) {
+    std::string code =
+        "def makeGarbage(n) {\n"
+        "    let i = 0\n"
+        "    let last = 0\n"
+        "    while i < n {\n"
+        "        let f = fn(x) => x + i\n"
+        "        last = f(1)\n"
+        "        i += 1\n"
+        "    }\n"
+        "    return last\n"
+        "}\n"
+        "say makeGarbage(4000)\n";
+
+    auto prog = parse(tokenize(code, "<gc>"));
+    BytecodeCompiler compiler;
+    auto mod = compiler.compile(prog, "<gc>");
+    DragonVM vm;
+    StdoutCapture cap;
+    vm.execute(mod);
+    require(cap.str() == "4000\n", "GC stress output mismatch: " + cap.str());
+    auto st = vm.gcStats();
+    require(st.totalCollections > 0 && st.totalReclaimedObjects > 0, "GC did not reclaim objects");
+}
+
+// -------------------- K. DRAGON-19..23 PKG MANAGER, DEVTOOLS, LSP --------------------
+
+TEST_CASE(dragon19_package_manager_lifecycle) {
+    namespace fs = std::filesystem;
+    fs::path tmp = fs::temp_directory_path() / "dragon_pkg_test";
+    fs::remove_all(tmp);
+    fs::create_directories(tmp / "lib_util");
+    fs::create_directories(tmp / "app");
+
+    {
+        std::ofstream toml(tmp / "lib_util" / "dragon.toml");
+        toml << "[package]\nname = \"lib_util\"\nversion = \"0.1.0\"\nentry = \"util.drn\"\n";
+        std::ofstream util(tmp / "lib_util" / "util.drn");
+        util << "export def triple(x) { return x * 3 }\n";
+    }
+
+    require(PackageManager::initProject((tmp / "app").string(), "demo_app") == 0, "initProject failed");
+    require(PackageManager::addDependency((tmp / "app").string(), "lib_util", "../lib_util") == 0, "addDep failed");
+    require(fs::exists(tmp / "app" / "dragon.lock"), "dragon.lock missing");
+    require(PackageManager::buildProject((tmp / "app").string()) == 0, "buildProject failed");
+    require(fs::exists(tmp / "app" / "build" / "demo_app.drnc"), "built .drnc missing");
+
+    fs::remove_all(tmp);
+}
+
+TEST_CASE(dragon20_21_22_23_debugger_profiler_fmt_lint_lsp) {
+    // Formatter idempotence + comment preservation
+    std::string messy = "// header\nlet x=1\nif x>0{\nsay x\n}\n";
+    std::string fmt1 = formatDragonSource(messy);
+    std::string fmt2 = formatDragonSource(fmt1);
+    require(fmt1 == fmt2, "formatter not idempotent");
+    require(fmt1.find("// header") != std::string::npos, "formatter dropped comment");
+    require(fmt1.find("    say x") != std::string::npos, "formatter indentation failed");
+
+    // Linter rules
+    auto warnings = lintDragonSource(
+        "let unused = 1\n"
+        "let x = 2\n"
+        "{\n"
+        "    let x = 3\n"
+        "    x = x\n"
+        "}\n"
+        "def f() {\n"
+        "    return 1\n"
+        "    say 2\n"
+        "}\n"
+        "say f()\n",
+        "lint.drn"
+    );
+    require(warnings.size() >= 4, "expected unused-var, shadowing, self-assign, unreachable-code");
+
+    // Profiler
+    ProfileReport prof = runVmProfiled("def f(n) { if n <= 0 { return 0 }\nreturn f(n - 1) }\nsay f(5)\n", "p.drn");
+    require(prof.totalInstructions > 0, "profiler instructions == 0");
+    require(!prof.functions.empty() && prof.functions[0].calls == 6, "profiler call count mismatch");
+    std::string jsonProf = formatProfileJson(prof);
+    require(jsonProf.find("\"total_instructions\"") != std::string::npos, "profiler JSON missing field");
+
+    // Debugger: breakpoint + locals + step + continue
+    std::istringstream dbgIn("break 2\nc\nlocals\nbt\nc\n");
+    std::ostringstream dbgOut;
+    StdoutCapture cap;
+    int dbgRc = runCliDebugger("let a = 10\nlet b = 20\nsay a + b\n", "dbg.drn", dbgIn, dbgOut);
+    require(dbgRc == 0, "debugger failed");
+    require(dbgOut.str().find("Breakpoint set at line 2") != std::string::npos, "debugger breakpoint");
+    require(dbgOut.str().find("dbg.drn") != std::string::npos, "debugger backtrace");
+    require(cap.str() == "30\n", "debugger program output mismatch");
+
+    // LSP JSON-RPC protocol
+    DragonLspServer lsp;
+    std::ostringstream lspOut;
+    std::string initResp = lsp.handleMessage("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}", lspOut);
+    require(initResp.find("\"completionProvider\"") != std::string::npos, "LSP initialize missing capabilities");
+
+    std::ostringstream diagOut;
+    lsp.handleMessage("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"file:///t.drn\",\"text\":\"let x =\"}}}", diagOut);
+    require(diagOut.str().find("publishDiagnostics") != std::string::npos, "LSP missing diagnostics");
+
+    // LSP handles invalid syntax in documentSymbol without crashing
+    std::ostringstream symOut;
+    std::string symResp = lsp.handleMessage("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/documentSymbol\",\"params\":{\"textDocument\":{\"uri\":\"file:///t.drn\"}}}", symOut);
+    require(symResp.find("\"result\":[]") != std::string::npos, "LSP crashed on invalid syntax");
+}
+
+// -------------------- L. FINAL STABILIZATION REGRESSION TESTS --------------------
+
+TEST_CASE(stabilization_gc_closed_upvalues_bound_methods_and_hof) {
+    // Nested closures captured in closed upvalues + bound struct methods + std/collections map
+    std::string code =
+        "import \"std/collections\" as col\n"
+        "struct Acc {\n"
+        "    cb\n"
+        "    def run(x) { return this.cb(x) }\n"
+        "}\n"
+        "def makeNested(base) {\n"
+        "    let inner = fn(y) => base + y\n"
+        "    return fn(z) => inner(z) * 2\n"
+        "}\n"
+        "let i = 0\n"
+        "let last = 0\n"
+        "while i < 1500 {\n"
+        "    let f = makeNested(i)\n"
+        "    let acc = Acc(f)\n"
+        "    let res = col.map([1, 2], fn(k) => acc.run(k))\n"
+        "    last = res[1]\n"
+        "    i += 1\n"
+        "}\n"
+        "say last\n";
+
+    std::string treeOut = runCode(code);
+    std::string vmOut = runVmCode(code);
+    require(treeOut == vmOut && treeOut == "3002\n", "GC nested/bound/HOF failed: " + vmOut);
+}
+
+TEST_CASE(stabilization_exception_semantics_parity) {
+    const std::vector<std::string> excPrograms = {
+        // try/finally without catch
+        "let log = []\n"
+        "def f() {\n"
+        "    try { return 42 } finally { push(log, \"fin\") }\n"
+        "}\n"
+        "say f()\n"
+        "say log\n",
+
+        // return inside catch with finally
+        "let log = []\n"
+        "def f() {\n"
+        "    try { throw \"e\" } catch e { push(log, e)\n return 99 } finally { push(log, \"fin\") }\n"
+        "}\n"
+        "say f()\n"
+        "say log\n",
+
+        // break and continue inside try/finally
+        "let log = []\n"
+        "let i = 0\n"
+        "while i < 4 {\n"
+        "    i += 1\n"
+        "    try {\n"
+        "        if i == 2 { continue }\n"
+        "        if i == 4 { break }\n"
+        "        push(log, i)\n"
+        "    } finally {\n"
+        "        push(log, \"f\" + str(i))\n"
+        "    }\n"
+        "}\n"
+        "say log\n",
+
+        // exception thrown inside catch caught by outer handler after inner finally
+        "let log = []\n"
+        "try {\n"
+        "    try {\n"
+        "        throw \"inner\"\n"
+        "    } catch e {\n"
+        "        push(log, e)\n"
+        "        throw \"from_catch\"\n"
+        "    } finally {\n"
+        "        push(log, \"inner_fin\")\n"
+        "    }\n"
+        "} catch outer {\n"
+        "    push(log, outer)\n"
+        "}\n"
+        "say log\n",
+
+        // cross-function unwinding + try/finally rethrow
+        "let log = []\n"
+        "def boom() {\n"
+        "    try { throw \"x\" } finally { push(log, \"boom_fin\") }\n"
+        "}\n"
+        "try { boom() } catch e { push(log, \"caught:\" + e) }\n"
+        "say log\n",
+    };
+
+    for (size_t i = 0; i < excPrograms.size(); ++i) {
+        std::string treeOut = runCode(excPrograms[i]);
+        std::string vmOut = runVmCode(excPrograms[i]);
+        require(treeOut == vmOut,
+                "Exception parity mismatch #" + std::to_string(i) +
+                "\nTree:\n" + treeOut + "\nVM:\n" + vmOut);
+    }
+}
+
+TEST_CASE(stabilization_bytecode_verifier_rejects_malformed) {
+    auto prog = parse(tokenize("let x = 10\nsay x\n", "v.drn"));
+    BytecodeCompiler compiler;
+    BytecodeModule base = compiler.compile(prog, "v.drn");
+
+    // 1. Invalid opcode
+    {
+        BytecodeModule m = base;
+        m.protos[0].chunk.code[0] = 250;
+        requireThrows<DragonError>([&]() { verifyBytecodeModule(m); }, "invalid opcode");
+    }
+    // 2. Out-of-bounds constant index
+    {
+        BytecodeModule m = base;
+        m.protos[0].chunk.code[1] = 0xFF;
+        m.protos[0].chunk.code[2] = 0xFF;
+        requireThrows<DragonError>([&]() { verifyBytecodeModule(m); }, "oob constant");
+    }
+    // 3. Jump out of bounds
+    {
+        BytecodeModule m = base;
+        m.protos[0].chunk.code.insert(m.protos[0].chunk.code.begin(), {static_cast<uint8_t>(OpCode::OP_JUMP), 0xFF, 0x0F});
+        m.protos[0].chunk.spans.insert(m.protos[0].chunk.spans.begin(), 3, SourceSpan{});
+        requireThrows<DragonError>([&]() { verifyBytecodeModule(m); }, "oob jump");
+    }
+    // 4. Mid-instruction jump target
+    {
+        BytecodeModule m = base;
+        // OP_CONSTANT is 3 bytes (0, 1, 2). Jumping by offset 1 from a 3-byte OP_JUMP at 0 lands at IP=4 (inside OP_CONSTANT operand!)
+        BytecodeModule mj;
+        FunctionProto fp;
+        fp.name = "bad_jump";
+        fp.chunk.constants.push_back(Value(int64_t(1)));
+        fp.chunk.write(static_cast<uint8_t>(OpCode::OP_JUMP), SourceSpan{});
+        fp.chunk.writeUint16(1, SourceSpan{}); // target = 3 + 1 = 4 (mid-instruction!)
+        fp.chunk.write(static_cast<uint8_t>(OpCode::OP_CONSTANT), SourceSpan{});
+        fp.chunk.writeUint16(0, SourceSpan{});
+        fp.chunk.write(static_cast<uint8_t>(OpCode::OP_RETURN), SourceSpan{});
+        mj.protos.push_back(std::move(fp));
+        requireThrows<DragonError>([&]() { verifyBytecodeModule(mj); }, "mid-instruction jump");
+    }
+    // 5. Trailing data after valid serialized payload
+    {
+        auto bytes = serializeBytecode(base);
+        bytes.push_back(0x00);
+        requireThrows<DragonError>([&]() { deserializeBytecode(bytes); }, "trailing data");
+    }
+}
+
+TEST_CASE(final_safety_closure_upvalue_and_default_bounds) {
+    // 1. OP_CLOSURE with out-of-bounds non-local upvalue index
+    {
+        BytecodeModule m;
+        FunctionProto mainFn;
+        mainFn.name = "main";
+        mainFn.upvalueCount = 0;
+        mainFn.chunk.write(static_cast<uint8_t>(OpCode::OP_CLOSURE), SourceSpan{});
+        mainFn.chunk.writeUint16(1, SourceSpan{});
+        mainFn.chunk.write(0, SourceSpan{}); // isLocal = 0
+        mainFn.chunk.writeUint16(5, SourceSpan{}); // idx = 5 >= mainFn.upvalueCount (0)
+        mainFn.chunk.write(static_cast<uint8_t>(OpCode::OP_RETURN), SourceSpan{});
+
+        FunctionProto child;
+        child.name = "child";
+        child.upvalueCount = 1;
+        child.upvalues.push_back(UpvalueDesc{false, 5});
+        child.chunk.write(static_cast<uint8_t>(OpCode::OP_NULL), SourceSpan{});
+        child.chunk.write(static_cast<uint8_t>(OpCode::OP_RETURN), SourceSpan{});
+
+        m.protos.push_back(std::move(mainFn));
+        m.protos.push_back(std::move(child));
+        requireThrows<DragonError>([&]() { verifyBytecodeModule(m); }, "oob non-local upvalue");
+    }
+
+    // 2. OP_CLOSURE with out-of-bounds local stack slot at runtime
+    {
+        BytecodeModule m;
+        FunctionProto mainFn;
+        mainFn.name = "main";
+        mainFn.chunk.write(static_cast<uint8_t>(OpCode::OP_CLOSURE), SourceSpan{});
+        mainFn.chunk.writeUint16(1, SourceSpan{});
+        mainFn.chunk.write(1, SourceSpan{}); // isLocal = 1
+        mainFn.chunk.writeUint16(99, SourceSpan{}); // slot 99 out of stack bounds
+        mainFn.chunk.write(static_cast<uint8_t>(OpCode::OP_RETURN), SourceSpan{});
+
+        FunctionProto child;
+        child.name = "child";
+        child.upvalueCount = 1;
+        child.upvalues.push_back(UpvalueDesc{true, 99});
+        child.chunk.write(static_cast<uint8_t>(OpCode::OP_NULL), SourceSpan{});
+        child.chunk.write(static_cast<uint8_t>(OpCode::OP_RETURN), SourceSpan{});
+
+        m.protos.push_back(std::move(mainFn));
+        m.protos.push_back(std::move(child));
+        DragonVM vm;
+        requireThrows<DragonError>([&]() { vm.execute(m); }, "oob local upvalue slot");
+    }
+
+    // 3. Default parameter thunk with upvalueCount exceeding enclosing function
+    {
+        BytecodeModule m;
+        FunctionProto mainFn;
+        mainFn.name = "main";
+        mainFn.minArity = 0;
+        mainFn.maxArity = 1;
+        mainFn.upvalueCount = 0;
+        mainFn.defaultProtos.push_back(1);
+        mainFn.chunk.write(static_cast<uint8_t>(OpCode::OP_NULL), SourceSpan{});
+        mainFn.chunk.write(static_cast<uint8_t>(OpCode::OP_RETURN), SourceSpan{});
+
+        FunctionProto defThunk;
+        defThunk.name = "main$default_x";
+        defThunk.upvalueCount = 2;
+        defThunk.upvalues.push_back(UpvalueDesc{false, 0});
+        defThunk.upvalues.push_back(UpvalueDesc{false, 1});
+        defThunk.chunk.write(static_cast<uint8_t>(OpCode::OP_NULL), SourceSpan{});
+        defThunk.chunk.write(static_cast<uint8_t>(OpCode::OP_RETURN), SourceSpan{});
+
+        m.protos.push_back(std::move(mainFn));
+        m.protos.push_back(std::move(defThunk));
+        requireThrows<DragonError>([&]() { verifyBytecodeModule(m); }, "default thunk upvalue mismatch");
+    }
 }
 
 } // namespace

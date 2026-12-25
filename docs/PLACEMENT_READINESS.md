@@ -28,7 +28,7 @@
 - Eliminated signed integer overflow UB and out-of-bounds memory access through explicit `int64_t` overflow checks, bounds-checked indexing, configurable call-depth (`256`) and step-budget (`10M`) limits, verified under **ASan + UBSan**.
 
 ### Systems Software Engineer
-- Implemented a zero-dependency **C++17** language runtime with deterministic exit codes (`0`–`5`), `16 MiB` source size cap, parser nesting limits, and reproducible **Apple Silicon M1** benchmarks (`5.84 ms` startup, `164.73 ms` for 50k-iteration arithmetic loop in Release `-O3`).
+- Implemented a zero-dependency **C++17** language runtime and **stack-based Bytecode VM** with tracing mark-and-sweep GC, achieving **103.51x speedup** on recursive Fibonacci (`3064.83 ms` -> `29.61 ms`) and **8.88x speedup** on prime sieve (`106.35 ms` -> `11.97 ms`) on Apple Silicon M1 (`-O3`), with **75.61% line / 88.78% function coverage** (`llvm-cov`).
 
 ### Developer Tools Engineer
 - Built an interactive multiline **REPL** with persistent lexical state, error recovery without state corruption, and CLI inspection modes (`--check`, `--dump-tokens`, `--dump-ast`, `--max-depth`, `--max-steps`).

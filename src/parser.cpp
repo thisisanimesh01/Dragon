@@ -18,14 +18,20 @@ bool isTerminator(TokenType type) {
 bool isStatementStart(TokenType type) {
     switch (type) {
         case TokenType::KW_LET:
+        case TokenType::KW_CONST:
         case TokenType::KW_SAY:
         case TokenType::KW_IF:
         case TokenType::KW_WHILE:
         case TokenType::KW_FOR:
         case TokenType::KW_DEF:
+        case TokenType::KW_STRUCT:
         case TokenType::KW_RETURN:
         case TokenType::KW_BREAK:
         case TokenType::KW_CONTINUE:
+        case TokenType::KW_TRY:
+        case TokenType::KW_THROW:
+        case TokenType::KW_IMPORT:
+        case TokenType::KW_EXPORT:
         case TokenType::LBRACE:
             return true;
         default:
@@ -184,28 +190,35 @@ Program Parser::parse() {
 StmtPtr Parser::parseStatement() {
     DepthGuard guard(*this, peek().span);
 
-    if (match(TokenType::KW_LET)) return parseLetStmt();
+    if (match(TokenType::KW_LET)) return parseLetStmt(false);
+    if (match(TokenType::KW_CONST)) return parseLetStmt(true);
     if (match(TokenType::KW_SAY)) return parseSayStmt();
     if (match(TokenType::KW_IF)) return parseIfStmt();
     if (match(TokenType::KW_WHILE)) return parseWhileStmt();
     if (match(TokenType::KW_FOR)) return parseForStmt();
     if (match(TokenType::KW_DEF)) return parseDefStmt();
+    if (match(TokenType::KW_STRUCT)) return parseStructStmt();
     if (match(TokenType::KW_RETURN)) return parseReturnStmt();
     if (match(TokenType::KW_BREAK)) return parseBreakStmt();
     if (match(TokenType::KW_CONTINUE)) return parseContinueStmt();
+    if (match(TokenType::KW_TRY)) return parseTryStmt();
+    if (match(TokenType::KW_THROW)) return parseThrowStmt();
+    if (match(TokenType::KW_IMPORT)) return parseImportStmt();
+    if (match(TokenType::KW_EXPORT)) return parseExportStmt();
     if (check(TokenType::LBRACE)) return parseBlockStmt();
 
     return parseExprStmt();
 }
 
-StmtPtr Parser::parseLetStmt() {
+StmtPtr Parser::parseLetStmt(bool isConst) {
     SourceSpan span = previous().span;
-    const Token& nameTok = consume(TokenType::IDENTIFIER, "Expected variable name after 'let'");
+    std::string kw = isConst ? "const" : "let";
+    const Token& nameTok = consume(TokenType::IDENTIFIER, "Expected variable name after '" + kw + "'");
     consume(TokenType::EQUAL, "Expected '=' after variable name");
     skipNewlines();
     ExprPtr init = parseExpression();
-    expectTerminator("Expected newline or ';' after 'let' statement");
-    return std::make_unique<LetStmt>(span, nameTok.lexeme, std::move(init));
+    expectTerminator("Expected newline or ';' after '" + kw + "' statement");
+    return std::make_unique<LetStmt>(span, nameTok.lexeme, std::move(init), isConst);
 }
 
 StmtPtr Parser::parseSayStmt() {
@@ -253,24 +266,84 @@ StmtPtr Parser::parseForStmt() {
     return std::make_unique<ForStmt>(span, varTok.lexeme, std::move(iterable), std::move(body));
 }
 
+std::vector<ParamSpec> Parser::parseParamList() {
+    std::vector<ParamSpec> params;
+    bool seenDefault = false;
+    bool seenVariadic = false;
+
+    if (!check(TokenType::RPAREN)) {
+        do {
+            if (seenVariadic) {
+                recordError(peek().span, "Variadic parameter must be the last parameter");
+                throw SyncException("Variadic parameter must be last");
+            }
+            bool isVar = match(TokenType::ELLIPSIS);
+            const Token& paramTok = consume(TokenType::IDENTIFIER, "Expected parameter name");
+            ParamSpec spec;
+            spec.name = paramTok.lexeme;
+            spec.isVariadic = isVar;
+            if (isVar) {
+                if (check(TokenType::EQUAL)) {
+                    recordError(peek().span, "Variadic parameter cannot have a default value");
+                    throw SyncException("Variadic default");
+                }
+                seenVariadic = true;
+            } else if (match(TokenType::EQUAL)) {
+                seenDefault = true;
+                spec.defaultValue = std::shared_ptr<Expr>(parseExpression());
+            } else if (seenDefault) {
+                recordError(paramTok.span, "Non-default parameter cannot follow default parameter");
+                throw SyncException("Default parameter ordering");
+            }
+            params.push_back(std::move(spec));
+        } while (match(TokenType::COMMA));
+    }
+    return params;
+}
+
 StmtPtr Parser::parseDefStmt() {
     SourceSpan span = previous().span;
     const Token& nameTok = consume(TokenType::IDENTIFIER, "Expected function name after 'def'");
     consume(TokenType::LPAREN, "Expected '(' after function name");
-
-    std::vector<std::string> params;
-    if (!check(TokenType::RPAREN)) {
-        do {
-            const Token& paramTok = consume(TokenType::IDENTIFIER, "Expected parameter name");
-            params.push_back(paramTok.lexeme);
-        } while (match(TokenType::COMMA));
-    }
+    std::vector<ParamSpec> params = parseParamList();
     consume(TokenType::RPAREN, "Expected ')' after parameter list");
     skipNewlines();
 
     auto uniqueBody = parseBlockStmt();
     std::shared_ptr<BlockStmt> sharedBody(std::move(uniqueBody));
     return std::make_unique<DefStmt>(span, nameTok.lexeme, std::move(params), std::move(sharedBody));
+}
+
+StmtPtr Parser::parseStructStmt() {
+    SourceSpan span = previous().span;
+    const Token& nameTok = consume(TokenType::IDENTIFIER, "Expected struct name after 'struct'");
+    skipNewlines();
+    consume(TokenType::LBRACE, "Expected '{' after struct name");
+    skipTerminators();
+
+    std::vector<std::string> fields;
+    std::vector<std::shared_ptr<DefStmt>> methods;
+
+    while (!isAtEnd() && !check(TokenType::RBRACE)) {
+        if (match(TokenType::KW_DEF)) {
+            auto defStmt = parseDefStmt();
+            methods.push_back(std::shared_ptr<DefStmt>(static_cast<DefStmt*>(defStmt.release())));
+        } else if (match(TokenType::IDENTIFIER)) {
+            fields.push_back(previous().lexeme);
+            while (match(TokenType::COMMA)) {
+                const Token& nextField = consume(TokenType::IDENTIFIER, "Expected field name after ','");
+                fields.push_back(nextField.lexeme);
+            }
+            expectTerminator("Expected newline, ',', or ';' after struct field");
+        } else {
+            recordError(peek().span, "Expected field name or 'def' method in struct body");
+            throw SyncException("Invalid struct member");
+        }
+        skipTerminators();
+    }
+
+    consume(TokenType::RBRACE, "Expected '}' after struct body");
+    return std::make_unique<StructStmt>(span, nameTok.lexeme, std::move(fields), std::move(methods));
 }
 
 StmtPtr Parser::parseReturnStmt() {
@@ -293,6 +366,85 @@ StmtPtr Parser::parseContinueStmt() {
     SourceSpan span = previous().span;
     expectTerminator("Expected newline or ';' after 'continue'");
     return std::make_unique<ContinueStmt>(span);
+}
+
+StmtPtr Parser::parseTryStmt() {
+    SourceSpan span = previous().span;
+    skipNewlines();
+    auto tryBlock = parseBlockStmt();
+
+    std::string catchVar;
+    std::unique_ptr<BlockStmt> catchBlock = nullptr;
+    std::unique_ptr<BlockStmt> finallyBlock = nullptr;
+
+    skipNewlines();
+    if (match(TokenType::KW_CATCH)) {
+        if (match(TokenType::IDENTIFIER)) {
+            catchVar = previous().lexeme;
+        }
+        skipNewlines();
+        catchBlock = parseBlockStmt();
+        skipNewlines();
+    }
+
+    if (match(TokenType::KW_FINALLY)) {
+        skipNewlines();
+        finallyBlock = parseBlockStmt();
+    }
+
+    if (!catchBlock && !finallyBlock) {
+        recordError(span, "'try' statement requires at least a 'catch' or 'finally' block");
+        throw SyncException("Incomplete try statement");
+    }
+
+    return std::make_unique<TryStmt>(span, std::move(tryBlock), std::move(catchVar),
+                                     std::move(catchBlock), std::move(finallyBlock));
+}
+
+StmtPtr Parser::parseThrowStmt() {
+    SourceSpan span = previous().span;
+    ExprPtr val = parseExpression();
+    expectTerminator("Expected newline or ';' after 'throw' statement");
+    return std::make_unique<ThrowStmt>(span, std::move(val));
+}
+
+StmtPtr Parser::parseImportStmt() {
+    SourceSpan span = previous().span;
+    const Token& pathTok = consume(TokenType::STRING_LITERAL, "Expected module path string after 'import'");
+    std::string alias;
+    if (match(TokenType::KW_AS)) {
+        const Token& aliasTok = consume(TokenType::IDENTIFIER, "Expected alias identifier after 'as'");
+        alias = aliasTok.lexeme;
+    }
+    expectTerminator("Expected newline or ';' after 'import' statement");
+    return std::make_unique<ImportStmt>(span, pathTok.lexeme, std::move(alias));
+}
+
+StmtPtr Parser::parseExportStmt() {
+    SourceSpan span = previous().span;
+    if (match(TokenType::KW_LET)) {
+        auto decl = parseLetStmt(false);
+        std::string sym = static_cast<LetStmt*>(decl.get())->name;
+        return std::make_unique<ExportStmt>(span, std::move(decl), std::move(sym));
+    }
+    if (match(TokenType::KW_CONST)) {
+        auto decl = parseLetStmt(true);
+        std::string sym = static_cast<LetStmt*>(decl.get())->name;
+        return std::make_unique<ExportStmt>(span, std::move(decl), std::move(sym));
+    }
+    if (match(TokenType::KW_DEF)) {
+        auto decl = parseDefStmt();
+        std::string sym = static_cast<DefStmt*>(decl.get())->name;
+        return std::make_unique<ExportStmt>(span, std::move(decl), std::move(sym));
+    }
+    if (match(TokenType::KW_STRUCT)) {
+        auto decl = parseStructStmt();
+        std::string sym = static_cast<StructStmt*>(decl.get())->name;
+        return std::make_unique<ExportStmt>(span, std::move(decl), std::move(sym));
+    }
+    const Token& symTok = consume(TokenType::IDENTIFIER, "Expected declaration or identifier after 'export'");
+    expectTerminator("Expected newline or ';' after 'export' statement");
+    return std::make_unique<ExportStmt>(span, nullptr, symTok.lexeme);
 }
 
 std::unique_ptr<BlockStmt> Parser::parseBlockStmt() {
@@ -338,12 +490,13 @@ ExprPtr Parser::parseExpression() {
 
 ExprPtr Parser::parseAssignment() {
     ExprPtr left = parseLogicalOr();
-    if (match(TokenType::EQUAL)) {
-        SourceSpan eqSpan = previous().span;
-        DepthGuard guard(*this, eqSpan);
+    if (matchAny({TokenType::EQUAL, TokenType::PLUS_EQUAL, TokenType::MINUS_EQUAL,
+                  TokenType::STAR_EQUAL, TokenType::SLASH_EQUAL, TokenType::PERCENT_EQUAL})) {
+        Token opTok = previous();
+        DepthGuard guard(*this, opTok.span);
         skipNewlines();
         ExprPtr value = parseAssignment();
-        return std::make_unique<AssignExpr>(eqSpan, std::move(left), std::move(value));
+        return std::make_unique<AssignExpr>(opTok.span, std::move(left), opTok.lexeme, std::move(value));
     }
     return left;
 }
@@ -399,7 +552,8 @@ ExprPtr Parser::parseEquality() {
 ExprPtr Parser::parseComparison() {
     ExprPtr expr = parseTerm();
     size_t chainDepth = 0;
-    while (matchAny({TokenType::LESS, TokenType::LESS_EQUAL, TokenType::GREATER, TokenType::GREATER_EQUAL})) {
+    while (matchAny({TokenType::LESS, TokenType::LESS_EQUAL, TokenType::GREATER,
+                     TokenType::GREATER_EQUAL, TokenType::KW_IN})) {
         Token opTok = previous();
         if (depth_ + (++chainDepth) >= maxDepth_) {
             throw DragonError(ErrorCategory::Syntax, opTok.span,
@@ -479,15 +633,97 @@ ExprPtr Parser::parsePostfix() {
                 throw DragonError(ErrorCategory::Syntax, idxSpan,
                                   "Maximum parser nesting depth (" + std::to_string(maxDepth_) + ") exceeded");
             }
-            ExprPtr indexExpr = parseExpression();
-            consume(TokenType::RBRACKET, "Expected ']' after index");
-            expr = std::make_unique<IndexExpr>(idxSpan, std::move(expr), std::move(indexExpr));
+            if (match(TokenType::COLON)) {
+                ExprPtr endExpr = check(TokenType::RBRACKET) ? nullptr : parseExpression();
+                consume(TokenType::RBRACKET, "Expected ']' after slice");
+                expr = std::make_unique<SliceExpr>(idxSpan, std::move(expr), nullptr, std::move(endExpr));
+            } else {
+                ExprPtr firstExpr = parseExpression();
+                if (match(TokenType::COLON)) {
+                    ExprPtr endExpr = check(TokenType::RBRACKET) ? nullptr : parseExpression();
+                    consume(TokenType::RBRACKET, "Expected ']' after slice");
+                    expr = std::make_unique<SliceExpr>(idxSpan, std::move(expr), std::move(firstExpr), std::move(endExpr));
+                } else {
+                    consume(TokenType::RBRACKET, "Expected ']' after index");
+                    expr = std::make_unique<IndexExpr>(idxSpan, std::move(expr), std::move(firstExpr));
+                }
+            }
+        } else if (match(TokenType::DOT)) {
+            SourceSpan dotSpan = previous().span;
+            if (depth_ + (++chainDepth) >= maxDepth_) {
+                throw DragonError(ErrorCategory::Syntax, dotSpan,
+                                  "Maximum parser nesting depth (" + std::to_string(maxDepth_) + ") exceeded");
+            }
+            const Token& memTok = consume(TokenType::IDENTIFIER, "Expected member name after '.'");
+            expr = std::make_unique<MemberExpr>(dotSpan, std::move(expr), memTok.lexeme);
         } else {
             break;
         }
     }
 
     return expr;
+}
+
+ExprPtr Parser::parseMapLiteral() {
+    SourceSpan span = previous().span;
+    std::vector<std::pair<ExprPtr, ExprPtr>> entries;
+    skipNewlines();
+    if (!check(TokenType::RBRACE)) {
+        do {
+            skipNewlines();
+            if (check(TokenType::RBRACE)) break;
+            ExprPtr key = parseExpression();
+            consume(TokenType::COLON, "Expected ':' between map key and value");
+            skipNewlines();
+            ExprPtr val = parseExpression();
+            entries.emplace_back(std::move(key), std::move(val));
+            skipNewlines();
+        } while (match(TokenType::COMMA));
+    }
+    skipNewlines();
+    consume(TokenType::RBRACE, "Expected '}' after map literal");
+    return std::make_unique<MapExpr>(span, std::move(entries));
+}
+
+ExprPtr Parser::parseFnExpr() {
+    SourceSpan span = previous().span;
+    consume(TokenType::LPAREN, "Expected '(' after 'fn'");
+    std::vector<ParamSpec> params = parseParamList();
+    consume(TokenType::RPAREN, "Expected ')' after parameter list");
+
+    std::shared_ptr<BlockStmt> body;
+    if (match(TokenType::ARROW)) {
+        SourceSpan arrowSpan = previous().span;
+        ExprPtr retVal = parseExpression();
+        std::vector<StmtPtr> stmts;
+        stmts.push_back(std::make_unique<ReturnStmt>(arrowSpan, std::move(retVal)));
+        body = std::make_shared<BlockStmt>(arrowSpan, std::move(stmts));
+    } else {
+        skipNewlines();
+        body = std::shared_ptr<BlockStmt>(parseBlockStmt());
+    }
+    return std::make_unique<FnExpr>(span, std::move(params), std::move(body));
+}
+
+ExprPtr Parser::parseInterpString() {
+    Token first = previous();
+    std::vector<std::string> literals;
+    std::vector<ExprPtr> exprs;
+    literals.push_back(first.lexeme);
+
+    while (true) {
+        exprs.push_back(parseExpression());
+        if (match(TokenType::STRING_INTERP_MID)) {
+            literals.push_back(previous().lexeme);
+        } else if (match(TokenType::STRING_INTERP_END)) {
+            literals.push_back(previous().lexeme);
+            break;
+        } else {
+            recordError(peek().span, "Expected closing '}' or continuation in interpolated string");
+            throw SyncException("Malformed interpolated string");
+        }
+    }
+    return std::make_unique<InterpStringExpr>(first.span, std::move(literals), std::move(exprs));
 }
 
 ExprPtr Parser::parsePrimary() {
@@ -518,6 +754,10 @@ ExprPtr Parser::parsePrimary() {
         return std::make_unique<LiteralExpr>(tok.span, tok.lexeme);
     }
 
+    if (match(TokenType::STRING_INTERP_BEGIN)) {
+        return parseInterpString();
+    }
+
     if (match(TokenType::KW_TRUE)) {
         return std::make_unique<LiteralExpr>(previous().span, true);
     }
@@ -530,9 +770,21 @@ ExprPtr Parser::parsePrimary() {
         return std::make_unique<LiteralExpr>(previous().span, std::monostate{});
     }
 
+    if (match(TokenType::KW_THIS)) {
+        return std::make_unique<ThisExpr>(previous().span);
+    }
+
     if (match(TokenType::IDENTIFIER)) {
         Token tok = previous();
         return std::make_unique<IdentifierExpr>(tok.span, tok.lexeme);
+    }
+
+    if (match(TokenType::KW_FN)) {
+        return parseFnExpr();
+    }
+
+    if (match(TokenType::LBRACE)) {
+        return parseMapLiteral();
     }
 
     if (match(TokenType::LBRACKET)) {
@@ -541,7 +793,7 @@ ExprPtr Parser::parsePrimary() {
         if (!check(TokenType::RBRACKET)) {
             do {
                 if (check(TokenType::RBRACKET)) {
-                    break; // allow trailing comma
+                    break;
                 }
                 elements.push_back(parseExpression());
             } while (match(TokenType::COMMA));

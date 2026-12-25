@@ -6,6 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(DRAGON_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+option(DRAGON_ENABLE_COVERAGE "Enable code coverage instrumentation" OFF)
 option(DRAGON_BUILD_TESTS "Build Dragon unit and integration tests" ON)
 
 add_library(dragon_core STATIC
@@ -17,7 +18,16 @@ add_library(dragon_core STATIC
     src/value.cpp
     src/environment.cpp
     src/builtins.cpp
+    src/module_loader.cpp
+    src/stdlib_modules.cpp
     src/interpreter.cpp
+    src/gc.cpp
+    src/bytecode.cpp
+    src/compiler.cpp
+    src/vm.cpp
+    src/pkg_manager.cpp
+    src/devtools.cpp
+    src/lsp.cpp
 )
 
 target_include_directories(dragon_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -31,6 +41,16 @@ endif()
 if(DRAGON_ENABLE_SANITIZERS AND NOT MSVC)
     target_compile_options(dragon_core PUBLIC -fsanitize=address,undefined -fno-omit-frame-pointer)
     target_link_options(dragon_core PUBLIC -fsanitize=address,undefined)
+endif()
+
+if(DRAGON_ENABLE_COVERAGE AND NOT MSVC)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        target_compile_options(dragon_core PUBLIC -fprofile-instr-generate -fcoverage-mapping)
+        target_link_options(dragon_core PUBLIC -fprofile-instr-generate -fcoverage-mapping)
+    else()
+        target_compile_options(dragon_core PUBLIC --coverage)
+        target_link_options(dragon_core PUBLIC --coverage)
+    endif()
 endif()
 
 add_executable(dragon src/main.cpp)
@@ -53,7 +73,16 @@ if(DRAGON_BUILD_TESTS)
         target_compile_options(dragon_unit_tests PRIVATE -Wall -Wextra -Wpedantic)
     endif()
 
+    add_executable(dragon_fuzz_smoke tests/fuzz_smoke.cpp)
+    target_link_libraries(dragon_fuzz_smoke PRIVATE dragon_core)
+    if(MSVC)
+        target_compile_options(dragon_fuzz_smoke PRIVATE /W4)
+    else()
+        target_compile_options(dragon_fuzz_smoke PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+
     add_test(NAME unit_tests COMMAND dragon_unit_tests)
+    add_test(NAME fuzz_smoke COMMAND dragon_fuzz_smoke)
 
     find_program(BASH_EXECUTABLE bash)
     if(BASH_EXECUTABLE)
@@ -64,3 +93,6 @@ if(DRAGON_BUILD_TESTS)
         )
     endif()
 endif()
+
+include(GNUInstallDirs)
+install(TARGETS dragon RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

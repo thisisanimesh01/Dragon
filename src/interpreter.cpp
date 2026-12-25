@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <iostream>
 #include <limits>
+#include <sstream>
 #include <unordered_set>
 
 namespace dragon {
@@ -16,6 +17,10 @@ struct ReturnSignal {
 
 struct BreakSignal {};
 struct ContinueSignal {};
+
+struct ThrowSignal {
+    Value value;
+};
 
 class EnvGuard {
 public:
@@ -95,18 +100,33 @@ bool checkMulOverflow(int64_t a, int64_t b, int64_t& out) {
 class UserFunction : public Callable {
 public:
     UserFunction(std::string name,
-                 std::vector<std::string> params,
+                 std::vector<ParamSpec> params,
                  std::shared_ptr<BlockStmt> body,
-                 std::shared_ptr<Environment> closure)
+                 std::shared_ptr<Environment> closure,
+                 StructInstancePtr boundThis = nullptr)
         : name_(std::move(name)),
           params_(std::move(params)),
           body_(std::move(body)),
-          closure_(std::move(closure)) {}
+          closure_(std::move(closure)),
+          boundThis_(std::move(boundThis)) {
+        hasVariadic_ = !params_.empty() && params_.back().isVariadic;
+        minArity_ = 0;
+        for (const auto& p : params_) {
+            if (!p.isVariadic && !p.defaultValue) {
+                minArity_++;
+            }
+        }
+        maxArity_ = hasVariadic_ ? std::numeric_limits<size_t>::max() : params_.size();
+    }
 
     std::string name() const override { return name_; }
-    size_t minArity() const override { return params_.size(); }
-    size_t maxArity() const override { return params_.size(); }
+    size_t minArity() const override { return minArity_; }
+    size_t maxArity() const override { return maxArity_; }
     const std::shared_ptr<Environment>& closure() const { return closure_; }
+
+    CallablePtr bindThis(StructInstancePtr inst) const {
+        return std::make_shared<UserFunction>(name_, params_, body_, closure_, std::move(inst));
+    }
 
     Value call(Interpreter& interpreter,
                const std::vector<Value>& args,
@@ -120,8 +140,28 @@ public:
         CallFrameGuard frameGuard(interpreter.callStack_,
                                   name_ + " (" + callSpan.filename + ":" + std::to_string(callSpan.line) + ")");
         auto fnEnv = interpreter.createEnv(closure_);
-        for (size_t i = 0; i < params_.size(); ++i) {
-            fnEnv->define(params_[i], args[i], false, callSpan);
+        if (boundThis_) {
+            fnEnv->define("this", Value(boundThis_), false, callSpan, true);
+        }
+
+        size_t regularCount = hasVariadic_ ? params_.size() - 1 : params_.size();
+        for (size_t i = 0; i < regularCount; ++i) {
+            Value argVal;
+            if (i < args.size()) {
+                argVal = args[i];
+            } else if (params_[i].defaultValue) {
+                EnvGuard defaultEnvGuard(interpreter.env_, closure_);
+                argVal = interpreter.evalExpr(params_[i].defaultValue.get());
+            }
+            fnEnv->define(params_[i].name, std::move(argVal), false, callSpan);
+        }
+
+        if (hasVariadic_) {
+            auto rest = std::make_shared<std::vector<Value>>();
+            for (size_t i = regularCount; i < args.size(); ++i) {
+                rest->push_back(args[i]);
+            }
+            fnEnv->define(params_.back().name, Value(rest), false, callSpan);
         }
 
         try {
@@ -134,21 +174,25 @@ public:
 
 private:
     std::string name_;
-    std::vector<std::string> params_;
+    std::vector<ParamSpec> params_;
     std::shared_ptr<BlockStmt> body_;
     std::shared_ptr<Environment> closure_;
+    StructInstancePtr boundThis_;
+    bool hasVariadic_ = false;
+    size_t minArity_ = 0;
+    size_t maxArity_ = 0;
 };
 
 Interpreter::Interpreter(RuntimeConfig config)
-    : config_(config),
+    : config_(std::move(config)),
       globals_(std::make_shared<Environment>()),
-      env_(globals_) {
+      env_(globals_),
+      moduleLoader_(config_.sandboxRoot, config_.modulePaths) {
     allEnvs_.push_back(globals_);
     registerStdlib(globals_);
 }
 
 Interpreter::~Interpreter() {
-    // Break any self-referential closure cycles across all environments on teardown
     for (auto& weakEnv : allEnvs_) {
         if (auto env = weakEnv.lock()) {
             env->clear();
@@ -179,7 +223,7 @@ void Interpreter::collectUnreachableCycles() {
     }
     std::unordered_set<const Environment*> reachable;
     std::vector<const Environment*> worklist;
-    std::unordered_set<const std::vector<Value>*> visitedLists;
+    std::unordered_set<const void*> visitedContainers;
 
     auto markEnv = [&](const Environment* e) {
         while (e && reachable.insert(e).second) {
@@ -194,10 +238,24 @@ void Interpreter::collectUnreachableCycles() {
                 markEnv(uf->closure().get());
             }
         } else if (v.isList()) {
-            const auto* listPtr = v.asList().get();
-            if (visitedLists.insert(listPtr).second) {
-                for (const auto& elem : *listPtr) {
+            const void* ptr = v.asList().get();
+            if (visitedContainers.insert(ptr).second) {
+                for (const auto& elem : *v.asList()) {
                     self(self, elem);
+                }
+            }
+        } else if (v.isMap()) {
+            const void* ptr = v.asMap().get();
+            if (visitedContainers.insert(ptr).second) {
+                for (const auto& kv : v.asMap()->entries) {
+                    self(self, kv.second);
+                }
+            }
+        } else if (v.isStructInstance()) {
+            const void* ptr = v.asStructInstance().get();
+            if (visitedContainers.insert(ptr).second) {
+                for (const auto& kv : v.asStructInstance()->fields) {
+                    self(self, kv.second);
                 }
             }
         }
@@ -235,19 +293,44 @@ void Interpreter::countStep(const SourceSpan& span) {
 }
 
 void Interpreter::execute(const Program& program, bool allowGlobalRedefine) {
-    for (const auto& stmt : program.statements) {
-        executeStmt(stmt.get(), allowGlobalRedefine);
-        if (allEnvs_.size() >= nextCycleCollectSize_ && callStack_.empty()) {
-            collectUnreachableCycles();
+    try {
+        for (const auto& stmt : program.statements) {
+            executeStmt(stmt.get(), allowGlobalRedefine);
+            if (allEnvs_.size() >= nextCycleCollectSize_ && callStack_.empty()) {
+                collectUnreachableCycles();
+            }
         }
+    } catch (ThrowSignal& sig) {
+        SourceSpan span = program.statements.empty() ? SourceSpan{} : program.statements.back()->span;
+        runtimeError(span, "Uncaught exception: " + sig.value.toString());
     }
     if (allEnvs_.size() >= nextPruneSize_ && callStack_.empty()) {
         collectUnreachableCycles();
     }
 }
 
+void Interpreter::executeModule(const Program& program, const ModulePtr& mod) {
+    auto modEnv = createEnv(globals_);
+    EnvGuard envGuard(env_, modEnv);
+    ModulePtr prevMod = currentModule_;
+    currentModule_ = mod;
+    try {
+        for (const auto& stmt : program.statements) {
+            executeStmt(stmt.get(), false);
+        }
+        currentModule_ = prevMod;
+    } catch (...) {
+        currentModule_ = prevMod;
+        throw;
+    }
+}
+
 Value Interpreter::evaluateExpression(const Expr* expr) {
-    return evalExpr(expr);
+    try {
+        return evalExpr(expr);
+    } catch (ThrowSignal& sig) {
+        runtimeError(expr ? expr->span : SourceSpan{}, "Uncaught exception: " + sig.value.toString());
+    }
 }
 
 void Interpreter::executeBlock(const BlockStmt* block, const std::shared_ptr<Environment>& blockEnv) {
@@ -264,7 +347,7 @@ void Interpreter::executeStmt(const Stmt* stmt, bool allowRedefine) {
     if (auto* letStmt = dynamic_cast<const LetStmt*>(stmt)) {
         Value val = evalExpr(letStmt->initializer.get());
         try {
-            env_->define(letStmt->name, std::move(val), allowRedefine, letStmt->span);
+            env_->define(letStmt->name, std::move(val), allowRedefine, letStmt->span, letStmt->isConst);
         } catch (const DragonError& err) {
             runtimeError(err.span(), err.what());
         }
@@ -326,14 +409,43 @@ void Interpreter::executeStmt(const Stmt* stmt, bool allowRedefine) {
                     continue;
                 }
             }
+        } else if (iterVal.isMap()) {
+            std::vector<Value> keys;
+            keys.reserve(iterVal.asMap()->entries.size());
+            for (const auto& kv : iterVal.asMap()->entries) {
+                keys.push_back(mapKeyToValue(kv.first));
+            }
+            for (const auto& k : keys) {
+                countStep(forStmt->span);
+                auto loopEnv = createEnv(env_);
+                loopEnv->define(forStmt->varName, k, true, forStmt->span);
+                try {
+                    executeBlock(forStmt->body.get(), loopEnv);
+                } catch (BreakSignal&) {
+                    break;
+                } catch (ContinueSignal&) {
+                    continue;
+                }
+            }
         } else {
             runtimeError(forStmt->iterable->span,
-                         "for-loop iterable must be a list or string, got " + iterVal.typeName());
+                         "for-loop iterable must be a list, map, or string, got " + iterVal.typeName());
         }
     } else if (auto* defStmt = dynamic_cast<const DefStmt*>(stmt)) {
         auto fn = std::make_shared<UserFunction>(defStmt->name, defStmt->params, defStmt->body, env_);
         try {
             env_->define(defStmt->name, Value(fn), allowRedefine, defStmt->span);
+        } catch (const DragonError& err) {
+            runtimeError(err.span(), err.what());
+        }
+    } else if (auto* structStmt = dynamic_cast<const StructStmt*>(stmt)) {
+        std::unordered_map<std::string, CallablePtr> methods;
+        for (const auto& m : structStmt->methods) {
+            methods[m->name] = std::make_shared<UserFunction>(m->name, m->params, m->body, env_);
+        }
+        auto st = std::make_shared<StructType>(structStmt->name, structStmt->fields, std::move(methods));
+        try {
+            env_->define(structStmt->name, Value(st), allowRedefine, structStmt->span);
         } catch (const DragonError& err) {
             runtimeError(err.span(), err.what());
         }
@@ -347,6 +459,79 @@ void Interpreter::executeStmt(const Stmt* stmt, bool allowRedefine) {
         throw BreakSignal{};
     } else if (dynamic_cast<const ContinueStmt*>(stmt)) {
         throw ContinueSignal{};
+    } else if (auto* throwStmt = dynamic_cast<const ThrowStmt*>(stmt)) {
+        Value val = evalExpr(throwStmt->value.get());
+        throw ThrowSignal{std::move(val)};
+    } else if (auto* tryStmt = dynamic_cast<const TryStmt*>(stmt)) {
+        auto runFinally = [&]() {
+            if (tryStmt->finallyBlock) {
+                auto finEnv = createEnv(env_);
+                executeBlock(tryStmt->finallyBlock.get(), finEnv);
+            }
+        };
+
+        auto makeRuntimeErrMap = [](const DragonError& err) -> Value {
+            auto m = std::make_shared<MapData>();
+            m->entries[std::string("type")] = Value("runtime");
+            m->entries[std::string("message")] = Value(std::string(err.what()));
+            m->entries[std::string("line")] = Value(static_cast<int64_t>(err.span().line));
+            return Value(m);
+        };
+
+        try {
+            auto tryEnv = createEnv(env_);
+            executeBlock(tryStmt->tryBlock.get(), tryEnv);
+        } catch (ThrowSignal& sig) {
+            if (tryStmt->catchBlock) {
+                auto catchEnv = createEnv(env_);
+                if (!tryStmt->catchVar.empty()) {
+                    catchEnv->define(tryStmt->catchVar, sig.value, true, tryStmt->catchBlock->span);
+                }
+                try {
+                    executeBlock(tryStmt->catchBlock.get(), catchEnv);
+                } catch (...) {
+                    runFinally();
+                    throw;
+                }
+            } else {
+                runFinally();
+                throw;
+            }
+        } catch (const DragonError& err) {
+            if (tryStmt->catchBlock && err.category() == ErrorCategory::Runtime) {
+                auto catchEnv = createEnv(env_);
+                if (!tryStmt->catchVar.empty()) {
+                    catchEnv->define(tryStmt->catchVar, makeRuntimeErrMap(err), true, tryStmt->catchBlock->span);
+                }
+                try {
+                    executeBlock(tryStmt->catchBlock.get(), catchEnv);
+                } catch (...) {
+                    runFinally();
+                    throw;
+                }
+            } else {
+                runFinally();
+                throw;
+            }
+        } catch (...) {
+            runFinally();
+            throw;
+        }
+        runFinally();
+    } else if (auto* impStmt = dynamic_cast<const ImportStmt*>(stmt)) {
+        ModulePtr mod = moduleLoader_.loadModule(*this, impStmt->path, impStmt->span.filename, impStmt->span);
+        std::string bindName = impStmt->alias.empty()
+                                   ? ModuleLoader::defaultAliasFor(impStmt->path)
+                                   : impStmt->alias;
+        env_->define(bindName, Value(mod), allowRedefine, impStmt->span, true);
+    } else if (auto* expStmt = dynamic_cast<const ExportStmt*>(stmt)) {
+        if (expStmt->decl) {
+            executeStmt(expStmt->decl.get(), allowRedefine);
+        }
+        Value exportedVal = env_->get(expStmt->symbolName, expStmt->span);
+        if (currentModule_) {
+            currentModule_->exports[expStmt->symbolName] = exportedVal;
+        }
     }
 }
 
@@ -365,6 +550,12 @@ Value Interpreter::evalExpr(const Expr* expr) {
             return env_->get(id->name, id->span);
         } catch (const DragonError& err) {
             runtimeError(err.span(), err.what());
+        }
+    } else if (auto* th = dynamic_cast<const ThisExpr*>(expr)) {
+        try {
+            return env_->get("this", th->span);
+        } catch (const DragonError&) {
+            runtimeError(th->span, "'this' can only be used inside a struct method");
         }
     } else if (auto* un = dynamic_cast<const UnaryExpr*>(expr)) {
         return evalUnary(un);
@@ -385,8 +576,34 @@ Value Interpreter::evalExpr(const Expr* expr) {
             elems->push_back(evalExpr(elemExpr.get()));
         }
         return Value(elems);
+    } else if (auto* map = dynamic_cast<const MapExpr*>(expr)) {
+        auto m = std::make_shared<MapData>();
+        for (const auto& kv : map->entries) {
+            Value k = evalExpr(kv.first.get());
+            MapKey key;
+            if (!toMapKey(k, key)) {
+                runtimeError(kv.first->span, "Unhashable map key type '" + k.typeName() + "'");
+            }
+            m->entries[std::move(key)] = evalExpr(kv.second.get());
+        }
+        return Value(m);
     } else if (auto* idx = dynamic_cast<const IndexExpr*>(expr)) {
         return evalIndex(idx);
+    } else if (auto* sl = dynamic_cast<const SliceExpr*>(expr)) {
+        return evalSlice(sl);
+    } else if (auto* mem = dynamic_cast<const MemberExpr*>(expr)) {
+        return evalMember(mem);
+    } else if (auto* fn = dynamic_cast<const FnExpr*>(expr)) {
+        auto callable = std::make_shared<UserFunction>("<lambda>", fn->params, fn->body, env_);
+        return Value(callable);
+    } else if (auto* interp = dynamic_cast<const InterpStringExpr*>(expr)) {
+        std::ostringstream oss;
+        for (size_t i = 0; i < interp->exprs.size(); ++i) {
+            oss << interp->literals[i];
+            oss << evalExpr(interp->exprs[i].get()).toString();
+        }
+        oss << interp->literals.back();
+        return Value(oss.str());
     }
 
     runtimeError(expr->span, "Unknown expression node");
@@ -419,13 +636,33 @@ Value Interpreter::evalUnary(const UnaryExpr* expr) {
     runtimeError(expr->span, "Unknown unary operator '" + expr->op + "'");
 }
 
-Value Interpreter::evalBinary(const BinaryExpr* expr) {
-    Value left = evalExpr(expr->left.get());
-    Value right = evalExpr(expr->right.get());
-    const std::string& op = expr->op;
-
+Value Interpreter::applyBinaryOp(const std::string& op,
+                                   const Value& left,
+                                   const Value& right,
+                                   const SourceSpan& span) {
     if (op == "==") return Value(left.equals(right));
     if (op == "!=") return Value(!left.equals(right));
+
+    if (op == "in") {
+        if (right.isList()) {
+            for (const auto& item : *right.asList()) {
+                if (left.equals(item)) return Value(true);
+            }
+            return Value(false);
+        }
+        if (right.isString()) {
+            if (!left.isString()) {
+                runtimeError(span, "Left operand of 'in' for string must be a string");
+            }
+            return Value(right.asString().find(left.asString()) != std::string::npos);
+        }
+        if (right.isMap()) {
+            MapKey key;
+            if (!toMapKey(left, key)) return Value(false);
+            return Value(right.asMap()->entries.find(key) != right.asMap()->entries.end());
+        }
+        runtimeError(span, "Right operand of 'in' must be a list, map, or string, got " + right.typeName());
+    }
 
     if (op == "+" && left.isString() && right.isString()) {
         return Value(left.asString() + right.asString());
@@ -450,28 +687,28 @@ Value Interpreter::evalBinary(const BinaryExpr* expr) {
         int64_t out = 0;
 
         if (op == "+") {
-            if (checkAddOverflow(a, b, out)) runtimeError(expr->span, "Integer addition overflow");
+            if (checkAddOverflow(a, b, out)) runtimeError(span, "Integer addition overflow");
             return Value(out);
         }
         if (op == "-") {
-            if (checkSubOverflow(a, b, out)) runtimeError(expr->span, "Integer subtraction overflow");
+            if (checkSubOverflow(a, b, out)) runtimeError(span, "Integer subtraction overflow");
             return Value(out);
         }
         if (op == "*") {
-            if (checkMulOverflow(a, b, out)) runtimeError(expr->span, "Integer multiplication overflow");
+            if (checkMulOverflow(a, b, out)) runtimeError(span, "Integer multiplication overflow");
             return Value(out);
         }
         if (op == "/") {
-            if (b == 0) runtimeError(expr->span, "Division by zero");
+            if (b == 0) runtimeError(span, "Division by zero");
             if (a == std::numeric_limits<int64_t>::min() && b == -1) {
-                runtimeError(expr->span, "Integer division overflow");
+                runtimeError(span, "Integer division overflow");
             }
             return Value(a / b);
         }
         if (op == "%") {
-            if (b == 0) runtimeError(expr->span, "Modulo by zero");
+            if (b == 0) runtimeError(span, "Modulo by zero");
             if (a == std::numeric_limits<int64_t>::min() && b == -1) {
-                runtimeError(expr->span, "Integer modulo overflow");
+                runtimeError(span, "Integer modulo overflow");
             }
             return Value(a % b);
         }
@@ -482,26 +719,37 @@ Value Interpreter::evalBinary(const BinaryExpr* expr) {
     }
 
     if (left.isNumber() && right.isNumber()) {
+        if (op == "<" || op == "<=" || op == ">" || op == ">=") {
+            bool unordered = false;
+            int cmp = compareNumbers(left, right, unordered);
+            if (unordered) return Value(false);
+            if (op == "<") return Value(cmp < 0);
+            if (op == "<=") return Value(cmp <= 0);
+            if (op == ">") return Value(cmp > 0);
+            return Value(cmp >= 0);
+        }
         double a = left.toDouble();
         double b = right.toDouble();
         if (op == "+") return Value(a + b);
         if (op == "-") return Value(a - b);
         if (op == "*") return Value(a * b);
         if (op == "/") {
-            if (b == 0.0) runtimeError(expr->span, "Division by zero");
+            if (b == 0.0) runtimeError(span, "Division by zero");
             return Value(a / b);
         }
         if (op == "%") {
-            runtimeError(expr->span, "Modulo '%' requires integer operands");
+            runtimeError(span, "Modulo '%' requires integer operands");
         }
-        if (op == "<") return Value(a < b);
-        if (op == "<=") return Value(a <= b);
-        if (op == ">") return Value(a > b);
-        if (op == ">=") return Value(a >= b);
     }
 
-    runtimeError(expr->span,
+    runtimeError(span,
                  "Invalid operands for '" + op + "': " + left.typeName() + " and " + right.typeName());
+}
+
+Value Interpreter::evalBinary(const BinaryExpr* expr) {
+    Value left = evalExpr(expr->left.get());
+    Value right = evalExpr(expr->right.get());
+    return applyBinaryOp(expr->op, left, right, expr->span);
 }
 
 Value Interpreter::evalLogical(const LogicalExpr* expr) {
@@ -522,38 +770,92 @@ Value Interpreter::evalLogical(const LogicalExpr* expr) {
 }
 
 Value Interpreter::evalAssign(const AssignExpr* expr) {
+    auto computeNewVal = [&](const Value& currentVal, const Value& rhsVal) -> Value {
+        if (expr->op == "=") return rhsVal;
+        std::string binOp = expr->op.substr(0, 1); // +, -, *, /, %
+        return applyBinaryOp(binOp, currentVal, rhsVal, expr->span);
+    };
+
     if (auto* id = dynamic_cast<const IdentifierExpr*>(expr->target.get())) {
-        Value val = evalExpr(expr->value.get());
+        Value rhs = evalExpr(expr->value.get());
+        Value newVal = rhs;
+        if (expr->op != "=") {
+            Value cur = env_->get(id->name, id->span);
+            newVal = computeNewVal(cur, rhs);
+        }
         try {
-            env_->assign(id->name, val, expr->span);
+            env_->assign(id->name, newVal, expr->span);
         } catch (const DragonError& err) {
             runtimeError(err.span(), err.what());
         }
-        return val;
+        return newVal;
     }
 
     if (auto* idxExpr = dynamic_cast<const IndexExpr*>(expr->target.get())) {
         Value obj = evalExpr(idxExpr->object.get());
         Value idx = evalExpr(idxExpr->index.get());
-        Value val = evalExpr(expr->value.get());
+        Value rhs = evalExpr(expr->value.get());
 
-        if (!obj.isList()) {
-            runtimeError(idxExpr->span, "Index assignment requires a list, got " + obj.typeName());
+        if (obj.isList()) {
+            if (!idx.isInt()) {
+                runtimeError(idxExpr->index->span, "List index must be an integer, got " + idx.typeName());
+            }
+            int64_t i = idx.asInt();
+            auto& vec = *obj.asList();
+            if (i < 0 || static_cast<size_t>(i) >= vec.size()) {
+                runtimeError(idxExpr->span,
+                             "List index " + std::to_string(i) + " out of bounds for length " + std::to_string(vec.size()));
+            }
+            Value newVal = (expr->op == "=") ? rhs : computeNewVal(vec[static_cast<size_t>(i)], rhs);
+            if (wouldCreateContainerCycle(obj.asList().get(), newVal)) {
+                runtimeError(idxExpr->span, "Cyclic list reference is not allowed in index assignment");
+            }
+            vec[static_cast<size_t>(i)] = newVal;
+            return newVal;
         }
-        if (!idx.isInt()) {
-            runtimeError(idxExpr->index->span, "List index must be an integer, got " + idx.typeName());
+
+        if (obj.isMap()) {
+            MapKey key;
+            if (!toMapKey(idx, key)) {
+                runtimeError(idxExpr->index->span, "Unhashable map key type '" + idx.typeName() + "'");
+            }
+            auto& entries = obj.asMap()->entries;
+            Value newVal = rhs;
+            if (expr->op != "=") {
+                auto it = entries.find(key);
+                if (it == entries.end()) {
+                    runtimeError(idxExpr->span, "Key not found in map for compound assignment");
+                }
+                newVal = computeNewVal(it->second, rhs);
+            }
+            if (wouldCreateContainerCycle(obj.asMap().get(), newVal)) {
+                runtimeError(idxExpr->span, "Cyclic map reference is not allowed");
+            }
+            entries[std::move(key)] = newVal;
+            return newVal;
         }
-        int64_t i = idx.asInt();
-        auto& vec = *obj.asList();
-        if (i < 0 || static_cast<size_t>(i) >= vec.size()) {
-            runtimeError(idxExpr->span,
-                         "List index " + std::to_string(i) + " out of bounds for length " + std::to_string(vec.size()));
+
+        runtimeError(idxExpr->span, "Index assignment requires a list or map, got " + obj.typeName());
+    }
+
+    if (auto* memExpr = dynamic_cast<const MemberExpr*>(expr->target.get())) {
+        Value obj = evalExpr(memExpr->object.get());
+        Value rhs = evalExpr(expr->value.get());
+        if (!obj.isStructInstance()) {
+            runtimeError(memExpr->span, "Member assignment requires a struct instance, got " + obj.typeName());
         }
-        if (wouldCreateListCycle(obj.asList().get(), val)) {
-            runtimeError(idxExpr->span, "Cyclic list reference is not allowed in index assignment");
+        auto inst = obj.asStructInstance();
+        auto it = inst->fields.find(memExpr->member);
+        if (it == inst->fields.end()) {
+            runtimeError(memExpr->span,
+                         "Struct '" + inst->type->structName + "' has no field '" + memExpr->member + "'");
         }
-        vec[static_cast<size_t>(i)] = val;
-        return val;
+        Value newVal = (expr->op == "=") ? rhs : computeNewVal(it->second, rhs);
+        if (wouldCreateContainerCycle(inst.get(), newVal)) {
+            runtimeError(memExpr->span, "Cyclic struct reference is not allowed");
+        }
+        it->second = newVal;
+        return newVal;
     }
 
     runtimeError(expr->span, "Invalid assignment target");
@@ -561,7 +863,12 @@ Value Interpreter::evalAssign(const AssignExpr* expr) {
 
 Value Interpreter::evalCall(const CallExpr* expr) {
     Value calleeVal = evalExpr(expr->callee.get());
-    if (!calleeVal.isCallable()) {
+    CallablePtr fn;
+    if (calleeVal.isCallable()) {
+        fn = calleeVal.asCallable();
+    } else if (calleeVal.isStructType()) {
+        fn = std::static_pointer_cast<Callable>(calleeVal.asStructType());
+    } else {
         runtimeError(expr->span, "Value of type '" + calleeVal.typeName() + "' is not callable");
     }
 
@@ -571,11 +878,15 @@ Value Interpreter::evalCall(const CallExpr* expr) {
         args.push_back(evalExpr(argExpr.get()));
     }
 
-    const CallablePtr& fn = calleeVal.asCallable();
     if (args.size() < fn->minArity() || args.size() > fn->maxArity()) {
-        std::string expected = (fn->minArity() == fn->maxArity())
-                                   ? std::to_string(fn->minArity())
-                                   : std::to_string(fn->minArity()) + ".." + std::to_string(fn->maxArity());
+        std::string expected;
+        if (fn->maxArity() == std::numeric_limits<size_t>::max()) {
+            expected = "at least " + std::to_string(fn->minArity());
+        } else if (fn->minArity() == fn->maxArity()) {
+            expected = std::to_string(fn->minArity());
+        } else {
+            expected = std::to_string(fn->minArity()) + ".." + std::to_string(fn->maxArity());
+        }
         runtimeError(expr->span,
                      "Function '" + fn->name() + "' expected " + expected +
                      " argument(s), got " + std::to_string(args.size()));
@@ -587,6 +898,19 @@ Value Interpreter::evalCall(const CallExpr* expr) {
 Value Interpreter::evalIndex(const IndexExpr* expr) {
     Value obj = evalExpr(expr->object.get());
     Value idx = evalExpr(expr->index.get());
+
+    if (obj.isMap()) {
+        MapKey key;
+        if (!toMapKey(idx, key)) {
+            runtimeError(expr->index->span, "Unhashable map key type '" + idx.typeName() + "'");
+        }
+        const auto& entries = obj.asMap()->entries;
+        auto it = entries.find(key);
+        if (it == entries.end()) {
+            runtimeError(expr->span, "Key not found in map: " + idx.toString());
+        }
+        return it->second;
+    }
 
     if (!idx.isInt()) {
         runtimeError(expr->index->span, "Index must be an integer, got " + idx.typeName());
@@ -612,6 +936,67 @@ Value Interpreter::evalIndex(const IndexExpr* expr) {
     }
 
     runtimeError(expr->span, "Type '" + obj.typeName() + "' is not indexable");
+}
+
+Value Interpreter::evalSlice(const SliceExpr* expr) {
+    Value obj = evalExpr(expr->object.get());
+    if (!obj.isList() && !obj.isString()) {
+        runtimeError(expr->span, "Slice requires a list or string, got " + obj.typeName());
+    }
+
+    int64_t n = obj.isList() ? static_cast<int64_t>(obj.asList()->size())
+                             : static_cast<int64_t>(obj.asString().size());
+    int64_t start = 0;
+    int64_t end = n;
+
+    if (expr->start) {
+        Value st = evalExpr(expr->start.get());
+        if (!st.isInt()) runtimeError(expr->start->span, "Slice start must be an integer");
+        start = std::max<int64_t>(0, std::min(st.asInt(), n));
+    }
+    if (expr->end) {
+        Value en = evalExpr(expr->end.get());
+        if (!en.isInt()) runtimeError(expr->end->span, "Slice end must be an integer");
+        end = std::max<int64_t>(start, std::min(en.asInt(), n));
+    } else {
+        end = std::max<int64_t>(start, n);
+    }
+
+    if (obj.isList()) {
+        const auto& src = *obj.asList();
+        return Value(std::make_shared<std::vector<Value>>(src.begin() + start, src.begin() + end));
+    }
+    return Value(obj.asString().substr(static_cast<size_t>(start), static_cast<size_t>(end - start)));
+}
+
+Value Interpreter::evalMember(const MemberExpr* expr) {
+    Value obj = evalExpr(expr->object.get());
+    if (obj.isStructInstance()) {
+        auto inst = obj.asStructInstance();
+        auto fit = inst->fields.find(expr->member);
+        if (fit != inst->fields.end()) {
+            return fit->second;
+        }
+        auto mit = inst->type->methods.find(expr->member);
+        if (mit != inst->type->methods.end()) {
+            if (auto* uf = dynamic_cast<const UserFunction*>(mit->second.get())) {
+                return Value(uf->bindThis(inst));
+            }
+            return Value(mit->second);
+        }
+        runtimeError(expr->span,
+                     "Struct '" + inst->type->structName + "' has no member '" + expr->member + "'");
+    }
+    if (obj.isModule()) {
+        const auto& ex = obj.asModule()->exports;
+        auto it = ex.find(expr->member);
+        if (it == ex.end()) {
+            runtimeError(expr->span,
+                         "Module '" + obj.asModule()->name + "' has no export '" + expr->member + "'");
+        }
+        return it->second;
+    }
+    runtimeError(expr->span, "Member access '.' requires a struct instance or module, got " + obj.typeName());
 }
 
 } // namespace dragon

@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -12,9 +13,17 @@ namespace dragon {
 
 struct Expr;
 struct Stmt;
+struct BlockStmt;
+struct DefStmt;
 
 using ExprPtr = std::unique_ptr<Expr>;
 using StmtPtr = std::unique_ptr<Stmt>;
+
+struct ParamSpec {
+    std::string name;
+    std::shared_ptr<Expr> defaultValue; // optional
+    bool isVariadic = false;
+};
 
 // -------------------- Expressions --------------------
 
@@ -36,6 +45,10 @@ struct IdentifierExpr : Expr {
     std::string name;
     IdentifierExpr(SourceSpan s, std::string n)
         : Expr(std::move(s)), name(std::move(n)) {}
+};
+
+struct ThisExpr : Expr {
+    explicit ThisExpr(SourceSpan s) : Expr(std::move(s)) {}
 };
 
 struct UnaryExpr : Expr {
@@ -69,9 +82,10 @@ struct GroupingExpr : Expr {
 
 struct AssignExpr : Expr {
     ExprPtr target;
+    std::string op; // "=", "+=", "-=", "*=", "/=", "%="
     ExprPtr value;
-    AssignExpr(SourceSpan s, ExprPtr t, ExprPtr v)
-        : Expr(std::move(s)), target(std::move(t)), value(std::move(v)) {}
+    AssignExpr(SourceSpan s, ExprPtr t, std::string o, ExprPtr v)
+        : Expr(std::move(s)), target(std::move(t)), op(std::move(o)), value(std::move(v)) {}
 };
 
 struct CallExpr : Expr {
@@ -87,11 +101,46 @@ struct ListExpr : Expr {
         : Expr(std::move(s)), elements(std::move(elems)) {}
 };
 
+struct MapExpr : Expr {
+    std::vector<std::pair<ExprPtr, ExprPtr>> entries;
+    MapExpr(SourceSpan s, std::vector<std::pair<ExprPtr, ExprPtr>> e)
+        : Expr(std::move(s)), entries(std::move(e)) {}
+};
+
 struct IndexExpr : Expr {
     ExprPtr object;
     ExprPtr index;
     IndexExpr(SourceSpan s, ExprPtr obj, ExprPtr idx)
         : Expr(std::move(s)), object(std::move(obj)), index(std::move(idx)) {}
+};
+
+struct SliceExpr : Expr {
+    ExprPtr object;
+    ExprPtr start; // may be nullptr
+    ExprPtr end;   // may be nullptr
+    SliceExpr(SourceSpan s, ExprPtr obj, ExprPtr st, ExprPtr en)
+        : Expr(std::move(s)), object(std::move(obj)), start(std::move(st)), end(std::move(en)) {}
+};
+
+struct MemberExpr : Expr {
+    ExprPtr object;
+    std::string member;
+    MemberExpr(SourceSpan s, ExprPtr obj, std::string m)
+        : Expr(std::move(s)), object(std::move(obj)), member(std::move(m)) {}
+};
+
+struct FnExpr : Expr {
+    std::vector<ParamSpec> params;
+    std::shared_ptr<BlockStmt> body;
+    FnExpr(SourceSpan s, std::vector<ParamSpec> p, std::shared_ptr<BlockStmt> b)
+        : Expr(std::move(s)), params(std::move(p)), body(std::move(b)) {}
+};
+
+struct InterpStringExpr : Expr {
+    std::vector<std::string> literals; // size = exprs.size() + 1
+    std::vector<ExprPtr> exprs;
+    InterpStringExpr(SourceSpan s, std::vector<std::string> lits, std::vector<ExprPtr> ex)
+        : Expr(std::move(s)), literals(std::move(lits)), exprs(std::move(ex)) {}
 };
 
 // -------------------- Statements --------------------
@@ -105,8 +154,9 @@ struct Stmt {
 struct LetStmt : Stmt {
     std::string name;
     ExprPtr initializer;
-    LetStmt(SourceSpan s, std::string n, ExprPtr init)
-        : Stmt(std::move(s)), name(std::move(n)), initializer(std::move(init)) {}
+    bool isConst = false;
+    LetStmt(SourceSpan s, std::string n, ExprPtr init, bool c = false)
+        : Stmt(std::move(s)), name(std::move(n)), initializer(std::move(init)), isConst(c) {}
 };
 
 struct SayStmt : Stmt {
@@ -130,7 +180,7 @@ struct BlockStmt : Stmt {
 struct IfStmt : Stmt {
     ExprPtr condition;
     std::unique_ptr<BlockStmt> thenBranch;
-    StmtPtr elseBranch; // nullptr, IfStmt (else if), or BlockStmt (else)
+    StmtPtr elseBranch;
     IfStmt(SourceSpan s, ExprPtr cond, std::unique_ptr<BlockStmt> thenB, StmtPtr elseB)
         : Stmt(std::move(s)),
           condition(std::move(cond)),
@@ -158,17 +208,31 @@ struct ForStmt : Stmt {
 
 struct DefStmt : Stmt {
     std::string name;
-    std::vector<std::string> params;
+    std::vector<ParamSpec> params;
     std::shared_ptr<BlockStmt> body;
-    DefStmt(SourceSpan s, std::string n, std::vector<std::string> p, std::shared_ptr<BlockStmt> b)
+    DefStmt(SourceSpan s, std::string n, std::vector<ParamSpec> p, std::shared_ptr<BlockStmt> b)
         : Stmt(std::move(s)),
           name(std::move(n)),
           params(std::move(p)),
           body(std::move(b)) {}
 };
 
+struct StructStmt : Stmt {
+    std::string name;
+    std::vector<std::string> fields;
+    std::vector<std::shared_ptr<DefStmt>> methods;
+    StructStmt(SourceSpan s,
+               std::string n,
+               std::vector<std::string> f,
+               std::vector<std::shared_ptr<DefStmt>> m)
+        : Stmt(std::move(s)),
+          name(std::move(n)),
+          fields(std::move(f)),
+          methods(std::move(m)) {}
+};
+
 struct ReturnStmt : Stmt {
-    ExprPtr value; // may be nullptr
+    ExprPtr value;
     ReturnStmt(SourceSpan s, ExprPtr v)
         : Stmt(std::move(s)), value(std::move(v)) {}
 };
@@ -179,6 +243,43 @@ struct BreakStmt : Stmt {
 
 struct ContinueStmt : Stmt {
     explicit ContinueStmt(SourceSpan s) : Stmt(std::move(s)) {}
+};
+
+struct TryStmt : Stmt {
+    std::unique_ptr<BlockStmt> tryBlock;
+    std::string catchVar;
+    std::unique_ptr<BlockStmt> catchBlock;
+    std::unique_ptr<BlockStmt> finallyBlock;
+    TryStmt(SourceSpan s,
+            std::unique_ptr<BlockStmt> tb,
+            std::string cv,
+            std::unique_ptr<BlockStmt> cb,
+            std::unique_ptr<BlockStmt> fb)
+        : Stmt(std::move(s)),
+          tryBlock(std::move(tb)),
+          catchVar(std::move(cv)),
+          catchBlock(std::move(cb)),
+          finallyBlock(std::move(fb)) {}
+};
+
+struct ThrowStmt : Stmt {
+    ExprPtr value;
+    ThrowStmt(SourceSpan s, ExprPtr v)
+        : Stmt(std::move(s)), value(std::move(v)) {}
+};
+
+struct ImportStmt : Stmt {
+    std::string path;
+    std::string alias;
+    ImportStmt(SourceSpan s, std::string p, std::string a)
+        : Stmt(std::move(s)), path(std::move(p)), alias(std::move(a)) {}
+};
+
+struct ExportStmt : Stmt {
+    StmtPtr decl; // LetStmt, DefStmt, StructStmt, or nullptr if symbolName-only
+    std::string symbolName;
+    ExportStmt(SourceSpan s, StmtPtr d, std::string sym)
+        : Stmt(std::move(s)), decl(std::move(d)), symbolName(std::move(sym)) {}
 };
 
 struct Program {

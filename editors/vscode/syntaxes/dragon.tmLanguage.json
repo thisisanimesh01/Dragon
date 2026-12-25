@@ -1,0 +1,59 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Dragon",
+  "scopeName": "source.dragon",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#keywords" },
+    { "include": "#constants" },
+    { "include": "#numbers" },
+    { "include": "#operators" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        { "name": "comment.line.double-slash.dragon", "match": "//.*$" },
+        { "name": "comment.line.number-sign.dragon", "match": "#.*$" }
+      ]
+    },
+    "strings": {
+      "name": "string.quoted.double.dragon",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        { "name": "constant.character.escape.dragon", "match": "\\\\." },
+        {
+          "name": "meta.embedded.line.dragon",
+          "begin": "\\$\\{",
+          "end": "\\}",
+          "patterns": [{ "include": "$self" }]
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.dragon",
+          "match": "\\b(if|else|while|for|in|return|break|continue|try|catch|finally|throw|import|export|as)\\b"
+        },
+        {
+          "name": "keyword.declaration.dragon",
+          "match": "\\b(let|const|def|fn|struct|say)\\b"
+        }
+      ]
+    },
+    "constants": {
+      "name": "constant.language.dragon",
+      "match": "\\b(true|false|null|this)\\b"
+    },
+    "numbers": {
+      "name": "constant.numeric.dragon",
+      "match": "\\b[0-9]+(\\.[0-9]+)?\\b"
+    },
+    "operators": {
+      "name": "keyword.operator.dragon",
+      "match": "(=>|==|!=|<=|>=|&&|\\|\\||\\+=|-=|\\*=|/=|%=|[+\\-*/%=<>!])"
+    }
+  }
+}

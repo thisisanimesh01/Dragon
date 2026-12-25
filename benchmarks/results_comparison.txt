@@ -1,0 +1,12 @@
+Dragon Engine Comparison Benchmarks (Iterations: 5, Warm-up: 1)
+Platform: macOS-27.2.1-arm64-arm-64bit-Mach-O (arm64)
+
+Workload                 Tree (ms)     VM (ms)   Speedup
+---------------------------------------------------------
+startup_hello                 3.72        3.91     0.95x
+loop_arithmetic_50k         149.41       47.96     3.12x
+fib_recursive_22           3064.83       29.61   103.51x
+list_ops_5k                  19.25       12.83     1.50x
+prime_sieve_1500            106.35       11.97     8.88x
+
+Python3 reference: fib_recursive_22=23.87 ms, loop_arithmetic_50k=28.41 ms

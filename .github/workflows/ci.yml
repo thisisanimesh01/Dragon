@@ -51,27 +51,45 @@ jobs:
       - name: Build
         run: cmake --build build --parallel
 
-      - name: Run CTest (unit + CLI integration tests)
+      - name: Run CTest (unit, fuzz_smoke, CLI integration tests)
         run: ctest --test-dir build --output-on-failure
 
-      - name: Validate example programs
+      - name: Validate example programs on Tree-Walk and VM
         run: |
-          ./build/dragon examples/hello.drn
-          ./build/dragon examples/arithmetic.drn
-          ./build/dragon examples/control_flow.drn
-          ./build/dragon examples/factorial.drn
-          ./build/dragon examples/fibonacci.drn
-          ./build/dragon examples/primes.drn
-          ./build/dragon examples/lists_sorting_search.drn
-          printf "Dragon\n" | ./build/dragon examples/interactive_input.drn
+          for f in examples/hello.drn examples/arithmetic.drn examples/control_flow.drn examples/factorial.drn examples/fibonacci.drn examples/primes.drn examples/lists_sorting_search.drn examples/ecosystem_demo.drn; do
+            ./build/dragon --engine=tree "$f" >/dev/null
+            ./build/dragon --engine=vm "$f" >/dev/null
+          done
+          ./build/dragon fmt --check examples/factorial.drn
+          printf "Dragon\n" | ./build/dragon examples/interactive_input.drn >/dev/null
           set +e
-          ./build/dragon examples/error_demo.drn
+          ./build/dragon examples/error_demo.drn 2>/dev/null
           code=$?
           set -e
           test "$code" -eq 5
 
+  windows-msvc:
+    name: windows-latest (MSVC / Release)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure CMake
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Run unit and fuzz tests
+        run: |
+          ./build/Release/dragon_unit_tests.exe
+          ./build/Release/dragon_fuzz_smoke.exe
+          ./build/Release/dragon.exe --engine=tree examples/ecosystem_demo.drn
+          ./build/Release/dragon.exe --engine=vm examples/ecosystem_demo.drn
+
   sanitizers:
-    name: Linux Clang ASan + UBSan
+    name: Linux Clang ASan + UBSan + LSan
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -86,5 +104,29 @@ jobs:
       - name: Build
         run: cmake --build build-asan --parallel
 
-      - name: Run CTest with Sanitizers
+      - name: Run CTest with Sanitizers (including fuzz_smoke)
         run: ctest --test-dir build-asan --output-on-failure
+
+  vscode-extension:
+    name: VS Code Extension (Syntax & VSIX)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Validate extension.js syntax and package VSIX
+        working-directory: editors/vscode
+        run: |
+          node --check extension.js
+          npx --yes @vscode/vsce package --allow-missing-repository -o dragon-language-0.2.0.vsix
+
+      - name: Upload VSIX artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dragon-vscode-vsix
+          path: editors/vscode/dragon-language-0.2.0.vsix

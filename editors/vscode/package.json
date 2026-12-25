@@ -1,0 +1,64 @@
+{
+  "name": "dragon-language",
+  "displayName": "Dragon Language",
+  "description": "Syntax highlighting, snippets, formatter, linter, and LSP support for the Dragon (.drn) programming language.",
+  "version": "0.2.0",
+  "publisher": "dragon-lang",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters",
+    "Formatters"
+  ],
+  "activationEvents": [
+    "onLanguage:dragon"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "dragon",
+        "aliases": ["Dragon", "dragon"],
+        "extensions": [".drn"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "dragon",
+        "scopeName": "source.dragon",
+        "path": "./syntaxes/dragon.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "dragon",
+        "path": "./snippets/dragon.json"
+      }
+    ],
+    "commands": [
+      { "command": "dragon.runFile", "title": "Dragon: Run File (Tree-Walk)" },
+      { "command": "dragon.runFileVm", "title": "Dragon: Run File (Bytecode VM)" },
+      { "command": "dragon.formatFile", "title": "Dragon: Format File" },
+      { "command": "dragon.lintFile", "title": "Dragon: Lint File" }
+    ],
+    "configuration": {
+      "title": "Dragon",
+      "properties": {
+        "dragon.executablePath": {
+          "type": "string",
+          "default": "dragon",
+          "description": "Path to the dragon executable (on PATH or configured by user)."
+        },
+        "dragon.lsp.enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable Dragon Language Server Protocol client."
+        }
+      }
+    }
+  }
+}
