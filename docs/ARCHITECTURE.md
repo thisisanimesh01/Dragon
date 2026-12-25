@@ -1,0 +1,101 @@
+# Dragon Architecture
+
+## 1. Compilation Front-End and Interpreter Pipeline
+
+```mermaid
+flowchart LR
+    Src["Source File (.drn)"] --> Lexer["Lexer (src/lexer.cpp)"]
+    Lexer -->|"Token Stream + SourceSpan"| Parser["Recursive-Descent Parser (src/parser.cpp)"]
+    Parser -->|"AST (Program / Stmt / Expr)"| Semantic["Semantic Analyzer (src/semantic.cpp)"]
+    Semantic -->|"Validated AST"| Interp["Tree-Walk Interpreter (src/interpreter.cpp)"]
+    Interp -->|"Output"| Stdout["stdout"]
+    Lexer -.->|"Lexical Error (exit 2)"| Diag["Diagnostic Formatter (src/diagnostic.cpp)"]
+    Parser -.->|"Syntax Error (exit 3)"| Diag
+    Semantic -.->|"Semantic Error (exit 4)"| Diag
+    Interp -.->|"Runtime Error (exit 5)"| Diag
+    Diag --> Stderr["stderr"]
+```
+
+## 2. AST Structure
+
+```mermaid
+classDiagram
+    class Expr {
+        +SourceSpan span
+    }
+    class Stmt {
+        +SourceSpan span
+    }
+    Expr <|-- LiteralExpr
+    Expr <|-- IdentifierExpr
+    Expr <|-- UnaryExpr
+    Expr <|-- BinaryExpr
+    Expr <|-- LogicalExpr
+    Expr <|-- GroupingExpr
+    Expr <|-- AssignExpr
+    Expr <|-- CallExpr
+    Expr <|-- ListExpr
+    Expr <|-- IndexExpr
+
+    Stmt <|-- LetStmt
+    Stmt <|-- SayStmt
+    Stmt <|-- ExprStmt
+    Stmt <|-- BlockStmt
+    Stmt <|-- IfStmt
+    Stmt <|-- WhileStmt
+    Stmt <|-- ForStmt
+    Stmt <|-- DefStmt
+    Stmt <|-- ReturnStmt
+    Stmt <|-- BreakStmt
+    Stmt <|-- ContinueStmt
+```
+
+## 3. Runtime Value Representation
+
+```mermaid
+flowchart TD
+    Value["Value (std::variant)"]
+    Value --> Null["std::monostate (null)"]
+    Value --> Int["int64_t (int)"]
+    Value --> Float["double (float)"]
+    Value --> Bool["bool (bool)"]
+    Value --> Str["std::string (string)"]
+    Value --> List["std::shared_ptr&lt;std::vector&lt;Value&gt;&gt; (list)"]
+    Value --> Fn["std::shared_ptr&lt;Callable&gt; (function)"]
+    Fn --> UserFn["UserFunction (AST body + closure)"]
+    Fn --> BuiltinFn["BuiltinFunction (C++ lambda)"]
+```
+
+## 4. Environment and Scope Resolution
+
+```mermaid
+flowchart BT
+    Inner["Loop / Block Environment"] -->|"parent_"| FnEnv["Function Call Environment (params + locals)"]
+    FnEnv -->|"parent_ (closure_)"| Outer["Enclosing Scope Environment"]
+    Outer -->|"parent_"| Global["Global Environment (stdlib + top-level defs)"]
+```
+
+## 5. Function Invocation and Call Stack
+
+```mermaid
+sequenceDiagram
+    participant Caller as Interpreter::evalCall
+    participant Fn as UserFunction::call
+    participant Stack as callStack_
+    participant Env as fnEnv (Environment)
+    participant Body as BlockStmt
+
+    Caller->>Fn: call(interpreter, args, callSpan)
+    Fn->>Fn: Check callStack_.size() < maxCallDepth
+    Fn->>Stack: Push frame (CallFrameGuard RAII)
+    Fn->>Env: Create child env (parent = closure_)
+    Fn->>Env: Bind parameters
+    Fn->>Body: executeBlock(body, fnEnv)
+    alt ReturnStmt executed
+        Body-->>Fn: throws ReturnSignal(value)
+    else End of block
+        Body-->>Fn: normal return (null)
+    end
+    Fn->>Stack: Pop frame (~CallFrameGuard)
+    Fn-->>Caller: Return Value
+```

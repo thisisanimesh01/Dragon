@@ -1,0 +1,22 @@
+def countPrimes(limit) {
+    let count = 0
+    let n = 2
+    while n <= limit {
+        let isP = true
+        let d = 2
+        while d * d <= n {
+            if n % d == 0 {
+                isP = false
+                break
+            }
+            d = d + 1
+        }
+        if isP {
+            count = count + 1
+        }
+        n = n + 1
+    }
+    return count
+}
+
+say countPrimes(1500)

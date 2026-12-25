@@ -1,0 +1,24 @@
+// Conditionals, loops, and lexical scope isolation
+let x = 10
+let y = 20
+
+if x < y {
+    say "x is smaller"
+} else {
+    say "x is larger"
+}
+
+{
+    let x = 99
+    say "inner x = " + str(x)
+}
+say "outer x = " + str(x)
+
+let i = 0
+while i < 5 {
+    i = i + 1
+    if i == 3 {
+        continue
+    }
+    say i
+}
