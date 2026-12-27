@@ -1,0 +1,82 @@
+name: GCC Coverage
+
+on:
+  push:
+    branches: [ main, "engineering/**", "coverage/**" ]
+  pull_request:
+    branches: [ main ]
+
+permissions: {}
+
+jobs:
+  coverage:
+    name: GCC 13 coverage
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: Install gcovr
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install --disable-pip-version-check gcovr==8.9
+
+      - name: Configure CMake with GCC coverage
+        run: >-
+          cmake -S . -B build-coverage
+          -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_CXX_COMPILER=g++-13
+          -DDRAGON_ENABLE_COVERAGE=ON
+          -DDRAGON_BUILD_TESTS=ON
+
+      - name: Build
+        run: cmake --build build-coverage --parallel
+
+      - name: Run unit, fuzz smoke, and CLI integration tests
+        run: ctest --test-dir build-coverage --output-on-failure
+
+      - name: Generate gcovr XML report
+        run: >-
+          .venv/bin/gcovr
+          --root "$GITHUB_WORKSPACE"
+          --filter '^src/'
+          --gcov-executable gcov-13
+          --xml-pretty
+          --output build-coverage/coverage.xml
+          --print-summary
+          build-coverage
+
+      - name: Upload coverage report artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: gcc-coverage-report
+          path: build-coverage/coverage.xml
+          if-no-files-found: error
+          retention-days: 7
+
+  codecov:
+    name: Upload coverage to Codecov
+    needs: coverage
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: Download coverage report artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: gcc-coverage-report
+          path: coverage
+
+      - name: Upload coverage to Codecov with OIDC
+        uses: codecov/codecov-action@0fb7174895f61a3b6b78fc075e0cd60383518dac
+        with:
+          files: coverage/coverage.xml
+          use_oidc: true
+          fail_ci_if_error: true
+          verbose: true
