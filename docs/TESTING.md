@@ -66,9 +66,9 @@ source lines were verified to be closing braces, for example `src/ast.cpp:13`.
 Of those 330 lines, 266 have gcovr hits. On the shared tracked-line set,
 gcovr reports 4,630 executed lines; Codecov classifies 2,361 as full hits and
 2,263 as partial (4,624 total), a six-line difference. The report therefore
-does not indicate a mismatch in runtime execution or justify suppressing
-partial coverage. The GCC branch metric remains the authoritative branch
-percentage above.
+leaves a six-line classification difference unresolved; no cause is assumed.
+This does not justify suppressing partial coverage. The GCC branch metric
+remains the authoritative branch percentage above.
 
 The API identifies Codecov's repository branch as `main`, matching GitHub's
 default branch. No regression thresholds are configured.
