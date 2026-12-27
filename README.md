@@ -41,6 +41,8 @@ dragon init my_app              # Scaffold project (dragon.toml)
 
 ## Testing & Verification
 
+[![Codecov](https://codecov.io/gh/thisisanimesh01/Dragon/branch/main/graph/badge.svg)](https://app.codecov.io/gh/thisisanimesh01/Dragon)
+
 ```bash
 make test         # Release build + CTest (unit_tests, fuzz_smoke, cli_integration_tests)
 make sanitizers   # Debug build + ASan + UBSan (+ LeakSanitizer on Linux)
