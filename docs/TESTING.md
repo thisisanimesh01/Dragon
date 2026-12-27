@@ -9,12 +9,47 @@
 3. **CLI & REPL Integration Tests (`tests/cli_tests.sh`)**:
    - `--version`, `--help`, `--check`, `--dump-tokens`, `--dump-ast`, `--dump-bytecode`, `--engine=vm`, `fmt --check`, `fmt --stdin`, `lint`, `--profile`, exit codes `2`–`5`, and REPL multiline/error recovery.
 
-## Measured Code Coverage (`llvm-cov`)
+## GCC Coverage
 
-Measured with Clang `-fprofile-instr-generate -fcoverage-mapping` across `unit_tests`, `fuzz_smoke`, and `cli_integration_tests` (`src/`):
-- **Total**: **75.61% lines** (`6,585 / 8,709`), **88.78% functions** (`435 / 490`), **71.19% regions**, **61.32% branches**.
-- Key modules: `semantic.cpp` (96.27% lines), `parser.cpp` (90.08% lines), `compiler.cpp` (87.99% lines), `lexer.cpp` (84.98% lines), `devtools.cpp` (84.98% lines), `gc.cpp` (84.09% lines), `diagnostic.cpp` (83.54% lines), `interpreter.cpp` (79.85% lines), `bytecode.cpp` (77.00% lines), `vm.cpp` (75.79% lines).
-- Lower-coverage areas: `ast.cpp` (`dumpAst` 27.43%), `lsp.cpp` (`run()` stdio loop 53.05%), `stdlib_modules.cpp` (60.67%).
+Coverage is opt-in and uses GCC's `--coverage` instrumentation plus a pinned
+gcovr version to produce a Codecov-compatible XML report. The dedicated
+GitHub Actions workflow runs all CTest targets (`unit_tests`, `fuzz_smoke`,
+and `cli_integration_tests`) before generating or uploading the report.
+
+To reproduce the CI configuration locally (with GCC 13 and Python 3 installed):
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install gcovr==8.9
+cmake -S . -B build-coverage \
+  -DCMAKE_BUILD_TYPE=Debug \
+  -DCMAKE_CXX_COMPILER=g++-13 \
+  -DDRAGON_ENABLE_COVERAGE=ON \
+  -DDRAGON_BUILD_TESTS=ON
+cmake --build build-coverage --parallel
+ctest --test-dir build-coverage --output-on-failure
+.venv/bin/gcovr \
+  --root . \
+  --filter '^src/' \
+  --gcov-executable gcov-13 \
+  --xml-pretty \
+  --output build-coverage/coverage.xml \
+  --print-summary \
+  build-coverage
+```
+
+The report includes line and branch coverage for production files under `src/`.
+No production modules are excluded. The initial GCC 13 / gcovr 8.9 CI baseline
+is **75.5% line coverage** (`4,917 / 6,511`) and **41.2% branch coverage**
+(`5,611 / 13,632`). The [Codecov PR report](https://app.codecov.io/gh/thisisanimesh01/Dragon/pull/7)
+contains the uploaded report.
+
+The least-covered production modules are `ast.cpp` (26.5% lines / 16.7%
+branches), `lsp.cpp` (49.7% / 22.6%), `stdlib_modules.cpp` (58.9% / 30.1%),
+`value.cpp` (59.7% / 32.6%), and `builtins.cpp` (61.6% / 27.2%). All reported
+production files have some executed lines, but these modules still have
+substantial untested paths. Regression thresholds are intentionally deferred
+until the baseline has been observed over normal development.
 
 ## Running Tests
 
