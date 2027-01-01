@@ -1,0 +1,13 @@
+import "std/regex" as re
+
+say "match_anchor=" + str(re.is_match("^dr[a-z]+$", "dragon"))
+say "no_backtrack_hang=" + str(re.is_match("(a+)+b", "aaaaaaaaaaaaaaaaaaaaaac"))
+
+let m = re.find("\\d+", "port=8080, timeout=30")
+say "first_num=" + m["match"] + "@" + str(m["start"]) + "-" + str(m["end"])
+
+let words = re.find_all("[a-z]+", "alpha 123 beta 456 gamma", 2)
+say "words_2=" + str(words)
+
+say "masked=" + re.replace("\\d+", "id=42, pin=999", "#")
+say "parts=" + str(re.split(",\\s*", "red, green,  blue"))

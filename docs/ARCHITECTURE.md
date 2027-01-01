@@ -117,6 +117,7 @@ When running with `--engine=vm`, `OP_IMPORT` routes `std/*` imports through the 
 - **Explicit Module Ownership**: Each `GcClosure` stores a stable `const BytecodeModule*` (`module`) and `std::shared_ptr<Environment>` (`moduleEnv`), eliminating any dependency on `loadedModules_.back()`. Default-parameter thunks, nested `OP_CLOSURE`s, and `OP_STRUCT` methods inherit their parent's `module` and `moduleEnv`.
 - **Module-Local Globals**: Each imported `.drn` module executes in its own `Environment` chained to the shared builtins root, preventing top-level global collisions across modules while keeping `vmModuleEnvs_` rooted for `GcHeap` mark-and-sweep collection.
 - **Caching & Failure Recovery**: `DragonVM::loadVmModule` reuses `ModuleLoader::resolvePath` for canonical path containment (`--sandbox-root`) and search paths, detects circular imports via `vmLoadingStack_`, and commits to `vmModuleCache_` only after module initialization succeeds. Failed imports roll back transient module/environment state cleanly.
+- **Native Stdlib Partitioning**: Native standard library modules are registered across `src/stdlib_modules.cpp` (core, math, strings, collections, json, path, fs, datetime, random, testing, io) and `src/stdlib_data.cpp` (`std/bytes`, `std/encoding`, `std/csv`, `std/regex`, `std/statistics`) via `populateDataStdlibModule()`.
 
 ## 7. Bytecode Optimization Pipeline (`-O0` / `-O1`)
 

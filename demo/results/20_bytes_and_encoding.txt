@@ -1,0 +1,46 @@
+Test Case: 20_bytes_and_encoding.drn
+Status: PASS
+Expected Exit Code: 0
+Engine Parity: MATCH
+
+=== Tree-Walk Engine (--engine=tree) ===
+Exit Code: 0
+Output:
+utf8_len=17
+roundtrip=Dragon v0.3 data!
+with_zeros_len=19
+base64=RHJhZ29uIHYwLjMgZGF0YSEAAA==
+hex_prefix=447261676f6e
+b64_ok=true
+hex_ok=true
+url=hello%20world%3Fx%3D1%26y%3Da%2Bb
+url_ok=true
+int_big=4660
+
+=== Bytecode VM Engine (--engine=vm -O0) ===
+Exit Code: 0
+Output:
+utf8_len=17
+roundtrip=Dragon v0.3 data!
+with_zeros_len=19
+base64=RHJhZ29uIHYwLjMgZGF0YSEAAA==
+hex_prefix=447261676f6e
+b64_ok=true
+hex_ok=true
+url=hello%20world%3Fx%3D1%26y%3Da%2Bb
+url_ok=true
+int_big=4660
+
+=== Bytecode VM Engine (--engine=vm -O1) ===
+Exit Code: 0
+Output:
+utf8_len=17
+roundtrip=Dragon v0.3 data!
+with_zeros_len=19
+base64=RHJhZ29uIHYwLjMgZGF0YSEAAA==
+hex_prefix=447261676f6e
+b64_ok=true
+hex_ok=true
+url=hello%20world%3Fx%3D1%26y%3Da%2Bb
+url_ok=true
+int_big=4660

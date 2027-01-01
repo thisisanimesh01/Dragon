@@ -1,0 +1,16 @@
+import "std/csv" as csv
+
+let raw = "item,qty,note\n\"Widget, A\",3,\"line1\n\"\"fragile\"\"\"\nGadget,5,\n"
+let rows = csv.parse(raw)
+say "raw_rows=" + str(len(rows))
+
+let records = csv.parse_with_headers(raw)
+say "records=" + str(len(records))
+say "first_item=" + records[0]["item"]
+say "first_qty=" + records[0]["qty"]
+say "first_note=" + records[0]["note"]
+say "second_note_empty=" + str(records[1]["note"] == "")
+
+let out = csv.stringify([["name", "score"], ["Alice, B.", "95"], ["Bob", "88"]])
+say "csv_out:"
+say out

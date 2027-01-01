@@ -365,6 +365,99 @@ int main() {
         }
     }
 
-    std::cout << "Dragon fuzz smoke suite passed (20,500 deterministic seed iterations, 0 crashes).\n";
+    // 5,000 targeted Phase 5 M1 data-processing fuzz & 3-way differential iterations
+    for (int iter = 0; iter < 5000; ++iter) {
+        uint32_t seed = 0x5A5E0001u + static_cast<uint32_t>(iter);
+        std::mt19937 rng5(seed);
+        int kind = static_cast<int>(rng5() % 5);
+        std::string src;
+        if (kind == 0) {
+            // std/bytes & std/encoding round-trip / malformed decode
+            int b0 = static_cast<int>(rng5() % 256);
+            int b1 = static_cast<int>(rng5() % 256);
+            int b2 = static_cast<int>(rng5() % 256);
+            if (iter % 4 == 0) {
+                src = "import \"std/encoding\" as e\nsay e.hex_decode(\"" +
+                      std::string(1, static_cast<char>('g' + (rng5() % 10))) + "0\")\n";
+            } else {
+                src = "import \"std/bytes\" as b\nimport \"std/encoding\" as e\n"
+                      "let d = b.from_list([" + std::to_string(b0) + "," + std::to_string(b1) + "," + std::to_string(b2) + "])\n"
+                      "say b.equals(d, e.base64_decode(e.base64_encode(d)))\n"
+                      "say b.equals(d, e.hex_decode(e.hex_encode(d)))\n";
+            }
+        } else if (kind == 1) {
+            // std/csv round-trip or malformed quote
+            if (iter % 5 == 0) {
+                src = "import \"std/csv\" as c\nsay c.parse(\"\\\"abc\")\n";
+            } else {
+                std::string f1 = (rng5() % 2 == 0) ? "a,b" : "plain";
+                std::string f2 = std::to_string(rng5() % 1000);
+                src = "import \"std/csv\" as c\n"
+                      "let s = c.stringify([[\"" + f1 + "\", \"" + f2 + "\"]])\n"
+                      "let r = c.parse(s)\n"
+                      "say r[0][0]\nsay r[0][1]\n";
+            }
+        } else if (kind == 2) {
+            // std/regex bounded NFA patterns
+            static const char* kPats[] = {"^a+b$", "\\d+", "(ab|cd)+", "[a-z]+", "[bad"};
+            static const char* kInputs[] = {"aaab", "x123y", "abcdab", "hello", "a"};
+            const char* p = kPats[rng5() % 5];
+            const char* inp = kInputs[rng5() % 5];
+            src = std::string("import \"std/regex\" as r\nsay r.is_match(\"") + p + "\", \"" + inp + "\")\n";
+        } else if (kind == 3) {
+            // std/statistics
+            int a = static_cast<int>(rng5() % 100);
+            int b = static_cast<int>(rng5() % 100);
+            int c = static_cast<int>(rng5() % 100);
+            src = "import \"std/statistics\" as st\n"
+                  "let xs = [" + std::to_string(a) + "," + std::to_string(b) + "," + std::to_string(c) + "]\n"
+                  "say st.count(xs)\nsay st.sum(xs)\nsay st.median(xs)\n";
+        } else {
+            // std/collections & std/strings
+            int x = static_cast<int>(rng5() % 5);
+            int y = static_cast<int>(rng5() % 5);
+            src = "import \"std/collections\" as col\nimport \"std/strings\" as s\n"
+                  "say col.unique([" + std::to_string(x) + "," + std::to_string(y) + "," + std::to_string(x) + "])\n"
+                  "say s.pad_left(\"" + std::to_string(x) + "\", 3, \"0\")\n";
+        }
+
+        auto run3 = [&](int mode, bool& threw) -> std::string {
+            threw = false;
+            RuntimeConfig cfg;
+            cfg.maxSteps = 5000;
+            cfg.maxCallDepth = 32;
+            std::ostringstream oss;
+            auto* oldBuf = std::cout.rdbuf(oss.rdbuf());
+            try {
+                auto prog = parse(tokenize(src, "<p5_fuzz.drn>"));
+                SemanticAnalyzer sem;
+                sem.analyze(prog);
+                if (mode == 0) {
+                    Interpreter interp(cfg);
+                    interp.execute(prog);
+                } else {
+                    auto lvl = (mode == 2) ? OptimizationLevel::O1 : OptimizationLevel::O0;
+                    BytecodeCompiler comp(lvl);
+                    DragonVM vm(cfg);
+                    vm.setOptimizationLevel(lvl);
+                    vm.execute(comp.compile(prog, "<p5_fuzz.drn>"));
+                }
+            } catch (const DragonError&) {
+                threw = true;
+            }
+            std::cout.rdbuf(oldBuf);
+            return oss.str();
+        };
+        bool t0 = false, t1 = false, t2 = false;
+        std::string o0 = run3(0, t0);
+        std::string o1 = run3(1, t1);
+        std::string o2 = run3(2, t2);
+        if (t0 != t1 || t0 != t2 || (!t0 && (o0 != o1 || o0 != o2))) {
+            std::cerr << "Phase 5 M1 fuzz mismatch iter " << iter << "\n" << src << "\n";
+            return 1;
+        }
+    }
+
+    std::cout << "Dragon fuzz smoke suite passed (25,500 deterministic seed iterations, 0 crashes).\n";
     return 0;
 }

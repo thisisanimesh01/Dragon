@@ -1,0 +1,49 @@
+Test Case: 21_csv_processing.drn
+Status: PASS
+Expected Exit Code: 0
+Engine Parity: MATCH
+
+=== Tree-Walk Engine (--engine=tree) ===
+Exit Code: 0
+Output:
+raw_rows=3
+records=2
+first_item=Widget, A
+first_qty=3
+first_note=line1
+"fragile"
+second_note_empty=true
+csv_out:
+name,score
+"Alice, B.",95
+Bob,88
+
+=== Bytecode VM Engine (--engine=vm -O0) ===
+Exit Code: 0
+Output:
+raw_rows=3
+records=2
+first_item=Widget, A
+first_qty=3
+first_note=line1
+"fragile"
+second_note_empty=true
+csv_out:
+name,score
+"Alice, B.",95
+Bob,88
+
+=== Bytecode VM Engine (--engine=vm -O1) ===
+Exit Code: 0
+Output:
+raw_rows=3
+records=2
+first_item=Widget, A
+first_qty=3
+first_note=line1
+"fragile"
+second_note_empty=true
+csv_out:
+name,score
+"Alice, B.",95
+Bob,88

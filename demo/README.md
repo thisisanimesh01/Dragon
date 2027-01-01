@@ -52,6 +52,11 @@ DRAGON_BIN=./build-debug/dragon ./demo/run.sh
 | [`test_cases/17_mixed_type_fast_paths.drn`](test_cases/17_mixed_type_fast_paths.drn) | [`results/17_mixed_type_fast_paths.txt`](results/17_mixed_type_fast_paths.txt) | Mixed-type fallback paths for VM integer fast paths (`float`, `string`, `list`, `NaN`, signed zero, runtime errors). |
 | [`test_cases/18_performance_workloads.drn`](test_cases/18_performance_workloads.drn) | [`results/18_performance_workloads.txt`](results/18_performance_workloads.txt) | Representative bounded loop, recursion, and list workloads. |
 | [`test_cases/19_memory_lifetime_validation.drn`](test_cases/19_memory_lifetime_validation.drn) | [`results/19_memory_lifetime_validation.txt`](results/19_memory_lifetime_validation.txt) | Closure capture lifetime, default parameter args, and mutable container isolation. |
+| [`test_cases/20_bytes_and_encoding.drn`](test_cases/20_bytes_and_encoding.drn) | [`results/20_bytes_and_encoding.txt`](results/20_bytes_and_encoding.txt) | Binary data manipulation (`std/bytes`) and Base64, hexadecimal, and URL percent encoding (`std/encoding`). |
+| [`test_cases/21_csv_processing.drn`](test_cases/21_csv_processing.drn) | [`results/21_csv_processing.txt`](results/21_csv_processing.txt) | RFC 4180 CSV parsing with quoted/multiline fields, header mapping, and serialization (`std/csv`). |
+| [`test_cases/22_regex_operations.drn`](test_cases/22_regex_operations.drn) | [`results/22_regex_operations.txt`](results/22_regex_operations.txt) | Bounded linear-time Thompson NFA regex matching, searching, replacement, and splitting (`std/regex`). |
+| [`test_cases/23_statistics.drn`](test_cases/23_statistics.drn) | [`results/23_statistics.txt`](results/23_statistics.txt) | Descriptive statistics, Welford variance/standard deviation, and linear-interpolation percentiles (`std/statistics`). |
+| [`test_cases/24_data_processing_pipeline.drn`](test_cases/24_data_processing_pipeline.drn) | [`results/24_data_processing_pipeline.txt`](results/24_data_processing_pipeline.txt) | End-to-end data processing pipeline combining `std/csv`, `std/statistics`, `std/collections`, `std/strings`, and `std/json`. |
 
 ## Maintenance Rules
 

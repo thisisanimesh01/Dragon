@@ -1,0 +1,29 @@
+import "std/csv" as csv
+import "std/statistics" as st
+import "std/collections" as col
+import "std/json" as json
+import "std/strings" as s
+
+let dataset = "dept,latency_ms\neng,12\nops,45\neng,18\nops,55\neng,15\n"
+let rows = csv.parse_with_headers(dataset)
+
+let all_latencies = []
+let depts = []
+let i = 0
+while (i < len(rows)) {
+    let r = rows[i]
+    push(depts, r["dept"])
+    push(all_latencies, int(r["latency_ms"]))
+    i = i + 1
+}
+
+let freq = col.frequencies(depts)
+let summary = {
+    "total_requests": st.count(all_latencies),
+    "mean_ms": st.mean(all_latencies),
+    "p95_ms": st.percentile(all_latencies, 95),
+    "eng_count": freq["eng"],
+    "ops_count": freq["ops"],
+    "header": s.pad_right("REPORT", 8, ".")
+}
+say json.stringify(summary)

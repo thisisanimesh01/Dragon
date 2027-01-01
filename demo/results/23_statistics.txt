@@ -1,0 +1,52 @@
+Test Case: 23_statistics.drn
+Status: PASS
+Expected Exit Code: 0
+Engine Parity: MATCH
+
+=== Tree-Walk Engine (--engine=tree) ===
+Exit Code: 0
+Output:
+count=8
+sum=180
+mean=22.5
+median=22
+min=12
+max=36
+pop_var=54
+pop_std=7.34847
+samp_var=61.7143
+samp_std=7.85584
+p50=22
+p90=31.8
+
+=== Bytecode VM Engine (--engine=vm -O0) ===
+Exit Code: 0
+Output:
+count=8
+sum=180
+mean=22.5
+median=22
+min=12
+max=36
+pop_var=54
+pop_std=7.34847
+samp_var=61.7143
+samp_std=7.85584
+p50=22
+p90=31.8
+
+=== Bytecode VM Engine (--engine=vm -O1) ===
+Exit Code: 0
+Output:
+count=8
+sum=180
+mean=22.5
+median=22
+min=12
+max=36
+pop_var=54
+pop_std=7.34847
+samp_var=61.7143
+samp_std=7.85584
+p50=22
+p90=31.8

@@ -1,0 +1,15 @@
+import "std/statistics" as st
+
+let samples = [12, 15, 18, 22, 22, 25, 30, 36]
+say "count=" + str(st.count(samples))
+say "sum=" + str(st.sum(samples))
+say "mean=" + str(st.mean(samples))
+say "median=" + str(st.median(samples))
+say "min=" + str(st.min(samples))
+say "max=" + str(st.max(samples))
+say "pop_var=" + str(st.variance(samples))
+say "pop_std=" + str(st.stddev(samples))
+say "samp_var=" + str(st.sample_variance(samples))
+say "samp_std=" + str(st.sample_stddev(samples))
+say "p50=" + str(st.percentile(samples, 50))
+say "p90=" + str(st.percentile(samples, 90))

@@ -1,0 +1,19 @@
+Test Case: 24_data_processing_pipeline.drn
+Status: PASS
+Expected Exit Code: 0
+Engine Parity: MATCH
+
+=== Tree-Walk Engine (--engine=tree) ===
+Exit Code: 0
+Output:
+{"header":"REPORT..","eng_count":3,"p95_ms":53,"mean_ms":29,"ops_count":2,"total_requests":5}
+
+=== Bytecode VM Engine (--engine=vm -O0) ===
+Exit Code: 0
+Output:
+{"header":"REPORT..","eng_count":3,"p95_ms":53,"mean_ms":29,"ops_count":2,"total_requests":5}
+
+=== Bytecode VM Engine (--engine=vm -O1) ===
+Exit Code: 0
+Output:
+{"header":"REPORT..","eng_count":3,"p95_ms":53,"mean_ms":29,"ops_count":2,"total_requests":5}
