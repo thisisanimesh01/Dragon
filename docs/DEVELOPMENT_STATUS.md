@@ -34,7 +34,8 @@
 | DRAGON-33 | Final Independent Release Audit | DONE | All subsystems classified; `v0.2.0-rc1` ready for PR review |
 | Phase 3 M1 | Runtime Audit & Stabilization | DONE | PR #13 merged; VM/value fixes, permanent `demo/` suite |
 | Phase 3 M2 | VM Module System Hardening | DONE | PR #15 merged; VM-native local `.drn` modules, explicit ownership |
-| Phase 3 M3 | Reliability & Stable-Release Acceptance | IN PROGRESS | Coverage expansion, 10,500-iter fuzz/differential, benchmarks, release checklist |
+| Phase 3 M3 | Reliability & Stable-Release Acceptance | DONE | PR #17 merged (`b8aff13`); 84.0% L / 47.7% B, 10,500-iter fuzz/differential, 10/10 demos |
+| Release | Dragon `v0.2.0` Finalization | DONE | Version declarations finalized, source release prepared (no precompiled binaries) |
 
 ## v0.2.0 Release Readiness Checklist
 
