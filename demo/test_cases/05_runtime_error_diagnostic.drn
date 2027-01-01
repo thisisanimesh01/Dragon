@@ -1,0 +1,6 @@
+// Demo 05: Uncaught runtime error diagnostic (intentional division by zero)
+def divide(a, b) {
+    return a / b
+}
+
+say divide(10, 0)

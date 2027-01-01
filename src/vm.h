@@ -105,7 +105,7 @@ private:
     void closeUpvalues(size_t lastSlot);
     void collectGarbage();
     [[noreturn]] void vmError(const SourceSpan& span, const std::string& msg);
-    bool handleThrownValue(const Value& thrown, const SourceSpan& span);
+    bool handleThrownValue(const Value& thrown, const SourceSpan& span, size_t minFrameDepth = 0);
 
     Value runLoop(size_t targetFrameDepth);
     void callClosure(GcClosure* closure, uint8_t argCount, const SourceSpan& span);

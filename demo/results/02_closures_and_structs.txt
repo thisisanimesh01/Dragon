@@ -1,0 +1,18 @@
+Test Case: 02_closures_and_structs.drn
+Status: PASS
+Expected Exit Code: 0
+Engine Parity: MATCH
+
+=== Tree-Walk Engine (--engine=tree) ===
+Exit Code: 0
+Output:
+IDs: 101, 102, 103
+[P1] Harden Runtime
+[P1] Build Bytecode VM
+
+=== Bytecode VM Engine (--engine=vm) ===
+Exit Code: 0
+Output:
+IDs: 101, 102, 103
+[P1] Harden Runtime
+[P1] Build Bytecode VM

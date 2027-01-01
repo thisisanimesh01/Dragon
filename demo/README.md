@@ -1,0 +1,48 @@
+# Dragon Demonstrations
+
+This directory contains executable Dragon demonstration programs (`.drn`) and their actual recorded execution outputs (`.txt`) across both the tree-walk reference interpreter (`--engine=tree`) and the stack-based bytecode VM (`--engine=vm`).
+
+## Structure
+
+```text
+demo/
+├── README.md
+├── run.sh
+├── test_cases/   # Executable Dragon demonstration programs (.drn)
+└── results/      # Recorded execution outputs and exit codes (.txt)
+```
+
+## Running Demonstrations
+
+From the repository root (`dragon/`), build Dragon if needed and run `./demo/run.sh`:
+
+```bash
+make release
+./demo/run.sh
+```
+
+To use a custom Dragon binary path:
+
+```bash
+DRAGON_BIN=./build-debug/dragon ./demo/run.sh
+```
+
+`run.sh` executes every `.drn` file in `demo/test_cases/` with both `--engine=tree` and `--engine=vm`, records stdout/stderr and exit codes verbatim into the matching `demo/results/<name>.txt` file, and reports engine parity.
+
+## Demonstrations
+
+| Test Case | Result File | Description |
+|---|---|---|
+| [`test_cases/01_basics_control_flow.drn`](test_cases/01_basics_control_flow.drn) | [`results/01_basics_control_flow.txt`](results/01_basics_control_flow.txt) | Variables (`let`, `const`), string interpolation, `for`/`continue` loops, default parameters, and variadic functions. |
+| [`test_cases/02_closures_and_structs.drn`](test_cases/02_closures_and_structs.drn) | [`results/02_closures_and_structs.txt`](results/02_closures_and_structs.txt) | Lexical closures, lambdas (`fn`), `struct` definitions with `this` methods, and `std/collections` filtering. |
+| [`test_cases/03_stdlib_modules.drn`](test_cases/03_stdlib_modules.drn) | [`results/03_stdlib_modules.txt`](results/03_stdlib_modules.txt) | Standard library showcase covering `std/math`, `std/strings`, `std/collections`, `std/json`, `std/path`, and `std/random`. |
+| [`test_cases/04_error_handling.drn`](test_cases/04_error_handling.drn) | [`results/04_error_handling.txt`](results/04_error_handling.txt) | Structured exception handling with `try`, `catch`, `finally`, and `throw`. |
+| [`test_cases/05_runtime_error_diagnostic.drn`](test_cases/05_runtime_error_diagnostic.drn) | [`results/05_runtime_error_diagnostic.txt`](results/05_runtime_error_diagnostic.txt) | Intentional uncaught runtime error (division by zero) demonstrating error diagnostics and expected exit code `5`. |
+| [`test_cases/06_runtime_stabilization.drn`](test_cases/06_runtime_stabilization.drn) | [`results/06_runtime_stabilization.txt`](results/06_runtime_stabilization.txt) | Runtime stabilization checks: logical `&&`/`\|\|` bool normalization and re-entrant `std/collections` exception unwinding. |
+
+## Maintenance Rules
+
+- Keep `demo/` separate from the formal automated test suite in `tests/`.
+- Never create phase-specific or milestone-specific subdirectories inside `demo/`.
+- Re-run `./demo/run.sh` after every milestone or completed phase and commit updated `.drn` and `.txt` files together.
+- Never fabricate results or conceal failing demonstrations; record actual outputs and exit codes.

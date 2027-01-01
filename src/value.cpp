@@ -163,55 +163,63 @@ std::string Value::typeName() const {
     return "unknown";
 }
 
-std::string Value::toString() const {
-    if (isNull()) return "null";
-    if (isInt()) return std::to_string(asInt());
-    if (isFloat()) {
+namespace {
+
+std::string toStringWithVisited(const Value& val, std::unordered_set<const void*>& visiting) {
+    if (val.isNull()) return "null";
+    if (val.isInt()) return std::to_string(val.asInt());
+    if (val.isFloat()) {
         std::ostringstream oss;
-        oss << asFloat();
+        oss << val.asFloat();
         return oss.str();
     }
-    if (isBool()) return asBool() ? "true" : "false";
-    if (isString()) return asString();
-    if (isCallable()) return "<fn " + asCallable()->name() + ">";
-    if (isStructType()) return "<struct " + asStructType()->structName + ">";
-    if (isModule()) return "<module " + asModule()->name + ">";
+    if (val.isBool()) return val.asBool() ? "true" : "false";
+    if (val.isString()) return val.asString();
+    if (val.isCallable()) return "<fn " + val.asCallable()->name() + ">";
+    if (val.isStructType()) return "<struct " + val.asStructType()->structName + ">";
+    if (val.isModule()) return "<module " + val.asModule()->name + ">";
 
-    if (isMap()) {
+    if (val.isMap()) {
+        const void* ptr = val.asMap().get();
+        if (!visiting.insert(ptr).second) return "{...}";
         std::ostringstream oss;
         oss << "{";
         bool first = true;
-        for (const auto& kv : asMap()->entries) {
+        for (const auto& kv : val.asMap()->entries) {
             if (!first) oss << ", ";
             first = false;
             Value k = mapKeyToValue(kv.first);
             if (k.isString()) {
                 oss << "\"" << k.asString() << "\"";
             } else {
-                oss << k.toString();
+                oss << toStringWithVisited(k, visiting);
             }
             oss << ": ";
             if (kv.second.isString()) {
                 oss << "\"" << kv.second.asString() << "\"";
             } else {
-                oss << kv.second.toString();
+                oss << toStringWithVisited(kv.second, visiting);
             }
         }
         oss << "}";
+        visiting.erase(ptr);
         return oss.str();
     }
 
-    if (isStructInstance()) {
-        const auto& inst = *asStructInstance();
+    if (val.isStructInstance()) {
+        const void* ptr = val.asStructInstance().get();
+        if (!visiting.insert(ptr).second) return val.asStructInstance()->type->structName + "{...}";
+        const auto& inst = *val.asStructInstance();
         std::ostringstream oss;
         oss << inst.type->structName << "{";
         for (size_t i = 0; i < inst.type->fields.size(); ++i) {
             if (i > 0) oss << ", ";
             const auto& f = inst.type->fields[i];
             auto it = inst.fields.find(f);
-            oss << f << ": " << (it != inst.fields.end() ? it->second.toString() : "null");
+            oss << f << ": " << (it != inst.fields.end() ? toStringWithVisited(it->second, visiting) : "null");
         }
         oss << "}";
+        visiting.erase(ptr);
         return oss.str();
     }
 
@@ -222,10 +230,9 @@ std::string Value::toString() const {
     };
     std::ostringstream oss;
     std::vector<Frame> stack;
-    std::unordered_set<const std::vector<Value>*> visiting;
 
-    const auto* root = asList().get();
-    visiting.insert(root);
+    const auto* root = val.asList().get();
+    if (!visiting.insert(root).second) return "[...]";
     oss << "[";
     stack.push_back(Frame{root, 0});
 
@@ -253,11 +260,18 @@ std::string Value::toString() const {
                 stack.push_back(Frame{child, 0});
             }
         } else {
-            oss << elem.toString();
+            oss << toStringWithVisited(elem, visiting);
         }
     }
 
     return oss.str();
+}
+
+} // namespace
+
+std::string Value::toString() const {
+    std::unordered_set<const void*> visiting;
+    return toStringWithVisited(*this, visiting);
 }
 
 bool Value::isTruthy() const {

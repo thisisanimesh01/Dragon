@@ -592,6 +592,9 @@ void BytecodeCompiler::compileExpr(const Expr* expr) {
             compileExpr(log->right.get());
             patchJump(endJump, log->span);
         }
+        // Normalize result to bool to match tree-walk logical semantics
+        emitOp(OpCode::OP_NOT, log->span);
+        emitOp(OpCode::OP_NOT, log->span);
     } else if (auto* assign = dynamic_cast<const AssignExpr*>(expr)) {
         auto emitCompound = [&](const std::string& op) {
             if (op == "+=") emitOp(OpCode::OP_ADD, assign->span);

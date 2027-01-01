@@ -1,0 +1,31 @@
+// Demo 02: Lexical closures, lambdas, structs, and collection higher-order functions
+import "std/collections" as col
+
+def make_counter(start) {
+    let value = start
+    return fn() {
+        value += 1
+        return value
+    }
+}
+
+let next_id = make_counter(100)
+say "IDs: ${next_id()}, ${next_id()}, ${next_id()}"
+
+struct Task {
+    title, priority
+    def summary() {
+        return "[P${this.priority}] ${this.title}"
+    }
+}
+
+let tasks = [
+    Task("Harden Runtime", 1),
+    Task("Build Bytecode VM", 1),
+    Task("Write Docs", 2)
+]
+
+let high = col.filter(tasks, fn(t) => t.priority == 1)
+for t in high {
+    say t.summary()
+}

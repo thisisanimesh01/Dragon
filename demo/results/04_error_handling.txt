@@ -1,0 +1,24 @@
+Test Case: 04_error_handling.drn
+Status: PASS
+Expected Exit Code: 0
+Engine Parity: MATCH
+
+=== Tree-Walk Engine (--engine=tree) ===
+Exit Code: 0
+Output:
+ok(5) -> 10
+finally(5)
+caught(-2) -> must be positive: -2
+finally(-2)
+ok(8) -> 16
+finally(8)
+
+=== Bytecode VM Engine (--engine=vm) ===
+Exit Code: 0
+Output:
+ok(5) -> 10
+finally(5)
+caught(-2) -> must be positive: -2
+finally(-2)
+ok(8) -> 16
+finally(8)

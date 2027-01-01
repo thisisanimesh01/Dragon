@@ -994,6 +994,141 @@ TEST_CASE(final_safety_closure_upvalue_and_default_bounds) {
     }
 }
 
+TEST_CASE(phase3_m1_runtime_stabilization_regressions) {
+    // 1. Non-integer slice indices must throw DragonError on both engines (not std::bad_variant_access)
+    requireThrows<DragonError>([&]() { runCode("let s = \"hello\"; say s[\"a\":2]"); }, "tree slice non-int start");
+    requireThrows<DragonError>([&]() { runVmCode("let s = \"hello\"; say s[\"a\":2]"); }, "vm slice non-int start");
+    requireThrows<DragonError>([&]() { runCode("let xs = [1, 2, 3]; say xs[0:1.5]"); }, "tree slice non-int end");
+    requireThrows<DragonError>([&]() { runVmCode("let xs = [1, 2, 3]; say xs[0:1.5]"); }, "vm slice non-int end");
+
+    // 2. Logical && and || must return normalized bool values on both engines
+    {
+        const std::string code =
+            "say (0 && 5)\n"
+            "say (1 || 5)\n"
+            "say (\"a\" && \"b\")\n"
+            "say (\"\" || \"z\")\n"
+            "say (0 && 5) == false\n"
+            "say (\"a\" && \"b\") == true\n";
+        std::string treeOut = runCode(code);
+        std::string vmOut = runVmCode(code);
+        require(treeOut == "false\ntrue\ntrue\ntrue\ntrue\ntrue\n", "tree logical bool normalization: " + treeOut);
+        require(vmOut == treeOut, "vm logical bool parity: " + vmOut);
+    }
+
+    // 3. Re-entrant native callback (std/collections) exception unwinding to outer try/catch
+    {
+        const std::string code =
+            "import \"std/collections\" as col\n"
+            "try {\n"
+            "    col.map([1, 2, 3], fn(x) {\n"
+            "        if x == 2 { throw \"boom\" }\n"
+            "        return x\n"
+            "    })\n"
+            "    say \"unreachable\"\n"
+            "} catch e {\n"
+            "    say \"caught: ${e}\"\n"
+            "}\n"
+            "try {\n"
+            "    col.filter([1, 0, 2], fn(x) => (10 / x) > 1)\n"
+            "    say \"unreachable2\"\n"
+            "} catch e2 {\n"
+            "    say \"caught_rt: ${e2[\"type\"]}\"\n"
+            "}\n";
+        std::string treeOut = runCode(code);
+        std::string vmOut = runVmCode(code);
+        require(treeOut == "caught: boom\ncaught_rt: runtime\n", "tree re-entrant try/catch: " + treeOut);
+        require(vmOut == treeOut, "vm re-entrant try/catch parity: " + vmOut);
+    }
+
+    // 4. VM call-stack diagnostic includes call-site filename:line
+    {
+        bool caught = false;
+        try {
+            runVmCode("def divide(a, b) {\n    return a / b\n}\nsay divide(10, 0)\n");
+        } catch (const DragonError& err) {
+            caught = true;
+            require(err.category() == ErrorCategory::Runtime, "expected runtime error");
+            require(!err.callStack().empty(), "expected non-empty VM call stack");
+            require(err.callStack().back().find("divide (<test>:4)") != std::string::npos,
+                    "expected call-site line in VM stack frame, got: " + err.callStack().back());
+        }
+        require(caught, "expected VM division by zero error");
+    }
+
+    // 5. Value::toString() across all value kinds and cyclic Map/StructInstance guards
+    {
+        auto m = std::make_shared<MapData>();
+        m->entries[int64_t(1)] = Value(true);
+        m->entries[false] = Value(3.5);
+        m->entries[std::string("k")] = Value("v");
+        m->entries[std::string("n")] = Value();
+        m->entries[std::string("self")] = Value(m);
+        std::string ms = Value(m).toString();
+        require(ms.find("{...}") != std::string::npos, "cyclic map toString guard: " + ms);
+        m->entries.clear();
+
+        auto st = std::make_shared<StructType>("Node", std::vector<std::string>{"val", "next"},
+                                             std::unordered_map<std::string, CallablePtr>{});
+        auto inst = std::make_shared<StructInstance>();
+        inst->type = st;
+        inst->fields["val"] = Value(int64_t(7));
+        inst->fields["next"] = Value(inst);
+        require(Value(st).toString() == "<struct Node>", "struct type toString");
+        std::string is = Value(inst).toString();
+        require(is.find("Node{...}") != std::string::npos, "cyclic struct toString guard: " + is);
+        inst->fields.clear();
+
+        auto mod = std::make_shared<ModuleData>();
+        mod->name = "m";
+        require(Value(mod).toString() == "<module m>", "module toString");
+    }
+
+    // 6. Re-entrant finally-throw unwinding and uncaught throw inside invokeClosure
+    {
+        const std::string code =
+            "import \"std/collections\" as col\n"
+            "try {\n"
+            "    col.map([1, 2], fn(x) {\n"
+            "        try {\n"
+            "            if x == 2 { throw \"fin_throw\" }\n"
+            "        } finally {\n"
+            "            say \"fin:${x}\"\n"
+            "        }\n"
+            "        return x\n"
+            "    })\n"
+            "} catch e {\n"
+            "    say \"outer:${e}\"\n"
+            "}\n";
+        std::string treeOut = runCode(code);
+        std::string vmOut = runVmCode(code);
+        require(treeOut == "fin:1\nfin:2\nouter:fin_throw\n", "tree finally-throw in callback: " + treeOut);
+        require(vmOut == treeOut, "vm finally-throw in callback parity: " + vmOut);
+
+        requireThrows<DragonError>([&]() {
+            runVmCode(
+                "import \"std/collections\" as col\n"
+                "col.map([1], fn(x) { throw \"uncaught_cb\" })\n");
+        }, "uncaught throw in callback");
+    }
+
+    // 7. DragonVM::invokeClosure arity > 255 guard
+    {
+        BytecodeModule m;
+        FunctionProto mainFn;
+        mainFn.name = "main";
+        mainFn.chunk.write(static_cast<uint8_t>(OpCode::OP_NULL), SourceSpan{});
+        mainFn.chunk.write(static_cast<uint8_t>(OpCode::OP_RETURN), SourceSpan{});
+        m.protos.push_back(std::move(mainFn));
+
+        DragonVM vm;
+        GcClosure cl(&m.protos[0]);
+        std::vector<Value> tooMany(256, Value(int64_t(1)));
+        requireThrows<DragonError>([&]() { vm.invokeClosure(&cl, tooMany, SourceSpan{}); },
+                                   "invokeClosure > 255 args");
+    }
+}
+
 } // namespace
 
 int main() {

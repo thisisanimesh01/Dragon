@@ -1,0 +1,23 @@
+Test Case: 05_runtime_error_diagnostic.drn
+Status: EXPECTED_ERROR(5)
+Expected Exit Code: 5
+Engine Parity: EXIT_MATCH_DIAGNOSTIC_DIFFER
+
+=== Tree-Walk Engine (--engine=tree) ===
+Exit Code: 5
+Output:
+/Users/animeshyadav/Desktop/project/dragon/demo/test_cases/05_runtime_error_diagnostic.drn:3:14: runtime error: Division by zero
+  3 |     return a / b
+    |              ^
+Call stack (most recent call last):
+  in divide (/Users/animeshyadav/Desktop/project/dragon/demo/test_cases/05_runtime_error_diagnostic.drn:6)
+
+=== Bytecode VM Engine (--engine=vm) ===
+Exit Code: 5
+Output:
+/Users/animeshyadav/Desktop/project/dragon/demo/test_cases/05_runtime_error_diagnostic.drn:3:14: runtime error: Division by zero
+  3 |     return a / b
+    |              ^
+Call stack (most recent call last):
+  in /Users/animeshyadav/Desktop/project/dragon/demo/test_cases/05_runtime_error_diagnostic.drn
+  in divide (/Users/animeshyadav/Desktop/project/dragon/demo/test_cases/05_runtime_error_diagnostic.drn:6)
