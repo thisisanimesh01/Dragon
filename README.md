@@ -4,7 +4,7 @@ Dragon (`.drn`) is a dynamically typed, lexically scoped, general-purpose progra
 
 ## Version and Maturity Status
 
-- **Version**: `v0.2.0` (Stable release within documented scope; GCC 13 coverage at candidate `b8aff13`: `84.0%` line / `47.7%` branch)
+- **Version**: `v0.3.0` (Stable release within documented scope; GCC 13 coverage at candidate `c617a25`: `84.9%` line / `49.6%` branch)
 - **Default Engine**: Tree-walk reference interpreter (`--engine=tree`)
 - **Bytecode VM**: Stack-based VM (`--engine=vm`, native local `.drn` module execution, passing differential parity, fuzz, & sanitizer suites)
 - **Supported Platforms**: macOS (ARM64/Clang), Linux (x86_64 GCC/Clang, ASan+UBSan+LSan), Windows (MSVC Release)
