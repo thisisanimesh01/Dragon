@@ -127,3 +127,10 @@ Implemented in `src/optimizer.h`, `src/optimizer.cpp`, and `src/compiler.cpp`:
   - **Front-End Passes**: Pure literal constant folding (overflow-checked `int64_t`, `string`, `bool`, unary `-`/`+`/`!`; never folds division by zero, `INT64_MIN` negation/division, or unsafe floats), conservative constant propagation for proven immutable literal `const` locals, and constant-condition control-flow simplification (`if true/false`, `while false`).
   - **Post-Compile Passes (`optimizeBytecodeModule`)**: Dead-code elimination after unconditional terminators, safe peephole & redundant stack-op elimination (`push; OP_POP`, `OP_TRUE/FALSE; OP_NOT`, redundant `OP_NOT; OP_NOT` on boolean producers), forward jump threading & zero-offset jump removal, and bitwise-exact constant-pool deduplication & compaction (preserving `-0.0 != +0.0` and `NaN`).
   - **Integrity Guarantee**: All jump offsets, `OP_LOOP` offsets, `OP_PUSH_TRY` handler IPs, source spans, and constant indices are remapped, followed by mandatory `verifyBytecodeModule`. Optional `--opt-stats` writes instruction/constant counts and timing to `stderr`.
+
+## 8. VM Execution & Memory Optimizations (Phase 4 M2)
+
+- **Zero-Copy Span Lookup**: `DragonVM::runLoop` binds `const SourceSpan& span` directly into the stable `shared_ptr<const BytecodeModule>` chunk instead of copying `SourceSpan` (`std::string filename`) on every dispatched instruction.
+- **In-Place Integer Fast Paths**: `OP_ADD`, `OP_SUB`, `OP_MUL`, `OP_DIV`, `OP_MOD`, `OP_EQ`, `OP_NEQ`, `OP_LT`, `OP_LE`, `OP_GT`, `OP_GE`, and `OP_NEG` mutate the operand stack in place for `int64_t` operands with full overflow and division-by-zero checks, falling back to `applyBinOp` for non-integer operands.
+- **Pre-Reserved Stack & Frame Buffers**: `DragonVM` pre-reserves `stack_` (256 slots) and `frames_` (64 frames) to eliminate early vector reallocations.
+- **Opt-In Runtime & GC Instrumentation**: `GcStats` tracks `totalAllocations` and `peakBytesAllocated`, and `DragonVM` tracks `callsExecuted()`, `stepsExecuted()`, `peakStackSize()`, and `maxCallDepthSeen()`, reported via `--gc-stats` on `stderr` without affecting `stdout`.

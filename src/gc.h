@@ -20,7 +20,9 @@ public:
 struct GcStats {
     size_t liveObjects = 0;
     size_t bytesAllocated = 0;
+    size_t peakBytesAllocated = 0;
     size_t nextGcThreshold = 4096;
+    size_t totalAllocations = 0;
     size_t totalCollections = 0;
     size_t totalReclaimedObjects = 0;
 };
@@ -43,7 +45,11 @@ public:
         obj->next = head_;
         head_ = obj;
         liveObjects_++;
+        totalAllocations_++;
         bytesAllocated_ += obj->approxSize();
+        if (bytesAllocated_ > peakBytesAllocated_) {
+            peakBytesAllocated_ = bytesAllocated_;
+        }
         return obj;
     }
 
@@ -55,14 +61,17 @@ public:
     void freeAll();
 
     GcStats stats() const {
-        return GcStats{liveObjects_, bytesAllocated_, nextGc_, totalCollections_, totalReclaimed_};
+        return GcStats{liveObjects_, bytesAllocated_, peakBytesAllocated_, nextGc_,
+                       totalAllocations_, totalCollections_, totalReclaimed_};
     }
 
 private:
     GcObject* head_ = nullptr;
     size_t liveObjects_ = 0;
     size_t bytesAllocated_ = 0;
+    size_t peakBytesAllocated_ = 0;
     size_t nextGc_;
+    size_t totalAllocations_ = 0;
     size_t totalCollections_ = 0;
     size_t totalReclaimed_ = 0;
 };
