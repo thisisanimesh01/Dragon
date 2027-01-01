@@ -1,0 +1,24 @@
+Test Case: 10_stdlib_validation.drn
+Status: PASS
+Expected Exit Code: 0
+Engine Parity: MATCH
+
+=== Tree-Walk Engine (--engine=tree) ===
+Exit Code: 0
+Output:
+sorted: [1, 2, 3, 4, 5]
+reversed: [3, 2, 1]
+doubled: [2, 4, 6]
+json n=3, path=demo/app.drn
+rand_int=1
+stdlib_validation_ok
+
+=== Bytecode VM Engine (--engine=vm) ===
+Exit Code: 0
+Output:
+sorted: [1, 2, 3, 4, 5]
+reversed: [3, 2, 1]
+doubled: [2, 4, 6]
+json n=3, path=demo/app.drn
+rand_int=1
+stdlib_validation_ok

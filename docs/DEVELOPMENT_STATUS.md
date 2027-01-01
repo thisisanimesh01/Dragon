@@ -32,3 +32,14 @@
 | DRAGON-31 | Real-World Demonstrations | DONE | `examples/ecosystem_demo.drn` & `scripts/demo.sh` verified on both engines |
 | DRAGON-32 | Resume & Interview Readiness | DONE | `docs/PLACEMENT_READINESS.md` updated with VM/GC/benchmark evidence |
 | DRAGON-33 | Final Independent Release Audit | DONE | All subsystems classified; `v0.2.0-rc1` ready for PR review |
+| Phase 3 M1 | Runtime Audit & Stabilization | DONE | PR #13 merged; VM/value fixes, permanent `demo/` suite |
+| Phase 3 M2 | VM Module System Hardening | DONE | PR #15 merged; VM-native local `.drn` modules, explicit ownership |
+| Phase 3 M3 | Reliability & Stable-Release Acceptance | IN PROGRESS | Coverage expansion, 10,500-iter fuzz/differential, benchmarks, release checklist |
+
+## v0.2.0 Release Readiness Checklist
+
+1. `main` CI green across Ubuntu (GCC/Clang), macOS (Clang), Windows (MSVC), Linux ASan+UBSan+LSan, and VS Code VSIX.
+2. `ctest --test-dir build --output-on-failure` and `ctest --test-dir build-asan --output-on-failure` passing 100%.
+3. `./demo/run.sh` passing with zero unexpected failures across both engines.
+4. `CHANGELOG.md`, `README.md`, and `docs/DEVELOPMENT_STATUS.md` accurately reflect stable vs experimental scope.
+5. Tag and publish `v0.2.0` only after final gate approval.
