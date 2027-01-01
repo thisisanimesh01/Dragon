@@ -1,6 +1,7 @@
 # Changelog
 
-## Unreleased (Phase 3 M1–M3 Stabilization for v0.2.0)
+## v0.2.0 (2027-01-01)
+- **Stable Release Scope**: Promoted Dragon `v0.2.0-rc1` to `v0.2.0` following Phase 3 M1–M3 runtime stabilization, VM module hardening, and reliability acceptance (candidate `b8aff13`). Tree-walk remains the default engine; Bytecode VM, Tracing GC, local-only Package Manager, and LSP/VS Code extension retain their documented experimental/scoped labels.
 - **Runtime Stabilization (M1)**: Fixed VM `OP_SLICE` non-integer bounds crash, `&&`/`||` boolean normalization parity, re-entrant callback exception unwinding (`VmThrownSignal` + `minFrameDepth`), VM call-stack `filename:line` diagnostics, and `Value::toString()` cycle guards across `List`/`Map`/`StructInstance`.
 - **VM Module System Hardening (M2)**: Replaced `loadedModules_.back()` ownership with explicit per-closure `const BytecodeModule*` and `std::shared_ptr<Environment>` (`moduleEnv`), added VM-native bytecode compilation & execution for local `.drn` modules (`DragonVM::loadVmModule`), isolated module-local globals, and fixed dangling `VmFrame&` across `OP_IMPORT`.
 - **Reliability & Release Acceptance (M3)**: Hardened LSP `Content-Length` parsing against malformed/oversized headers, expanded `fuzz_smoke` to 10,500 deterministic iterations (including differential fuzzing), expanded `demo/` to 10 executable demonstrations, and verified cross-platform CI + sanitizers.

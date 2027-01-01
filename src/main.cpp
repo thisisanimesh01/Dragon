@@ -21,7 +21,7 @@
 
 namespace {
 
-constexpr const char* DRAGON_VERSION = "0.2.0-rc1";
+constexpr const char* DRAGON_VERSION = "0.2.0";
 constexpr size_t MAX_SOURCE_BYTES = 16ULL * 1024ULL * 1024ULL; // 16 MiB
 
 void printHelp() {
