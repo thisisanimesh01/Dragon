@@ -11,6 +11,7 @@
 #include "semantic.h"
 #include "vm.h"
 
+#include <algorithm>
 #include <cassert>
 #include <filesystem>
 #include <fstream>
