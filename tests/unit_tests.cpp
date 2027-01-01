@@ -1066,6 +1066,7 @@ TEST_CASE(phase3_m1_runtime_stabilization_regressions) {
         m->entries[std::string("self")] = Value(m);
         std::string ms = Value(m).toString();
         require(ms.find("{...}") != std::string::npos, "cyclic map toString guard: " + ms);
+        m->entries.clear();
 
         auto st = std::make_shared<StructType>("Node", std::vector<std::string>{"val", "next"},
                                              std::unordered_map<std::string, CallablePtr>{});
@@ -1076,6 +1077,7 @@ TEST_CASE(phase3_m1_runtime_stabilization_regressions) {
         require(Value(st).toString() == "<struct Node>", "struct type toString");
         std::string is = Value(inst).toString();
         require(is.find("Node{...}") != std::string::npos, "cyclic struct toString guard: " + is);
+        inst->fields.clear();
 
         auto mod = std::make_shared<ModuleData>();
         mod->name = "m";
