@@ -513,7 +513,7 @@ ModulePtr DragonVM::loadVmModule(const std::string& importPath,
     Program program = parse(tokens);
     SemanticAnalyzer sem;
     sem.analyze(program);
-    BytecodeCompiler compiler;
+    BytecodeCompiler compiler(optLevel_);
     BytecodeModule compiled = compiler.compile(program, canonPath);
     verifyBytecodeModule(compiled);
 

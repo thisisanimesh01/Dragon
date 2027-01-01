@@ -1,5 +1,6 @@
 #include "compiler.h"
 
+#include <chrono>
 #include <limits>
 
 namespace dragon {
@@ -63,7 +64,7 @@ void BytecodeCompiler::endScope(const SourceSpan& span) {
 }
 
 void BytecodeCompiler::addLocal(const std::string& name, bool isConst) {
-    cur().locals.push_back(Local{name, cur().scopeDepth, false, isConst});
+    cur().locals.push_back(Local{name, cur().scopeDepth, false, isConst, false, Value{}});
 }
 
 int BytecodeCompiler::resolveLocal(size_t stateIdx, const std::string& name, bool* outIsConst) {
@@ -106,6 +107,8 @@ int BytecodeCompiler::resolveUpvalue(size_t stateIdx, const std::string& name, b
 }
 
 BytecodeModule BytecodeCompiler::compile(const Program& program, const std::string& moduleName) {
+    auto t0 = std::chrono::steady_clock::now();
+    stats_ = OptimizationStats{};
     module_ = BytecodeModule{};
     states_.clear();
 
@@ -116,7 +119,7 @@ BytecodeModule BytecodeCompiler::compile(const Program& program, const std::stri
     FnState mainState;
     mainState.protoIndex = 0;
     mainState.scopeDepth = 0;
-    mainState.locals.push_back(Local{"<script>", 0, false, true});
+    mainState.locals.push_back(Local{"<script>", 0, false, true, false, Value{}});
     states_.push_back(std::move(mainState));
 
     for (const auto& stmt : program.statements) {
@@ -126,6 +129,10 @@ BytecodeModule BytecodeCompiler::compile(const Program& program, const std::stri
     SourceSpan endSpan{moduleName, 1, 1, 0, 0};
     emitOp(OpCode::OP_NULL, endSpan);
     emitOp(OpCode::OP_RETURN, endSpan);
+
+    optimizeBytecodeModule(module_, optLevel_, &stats_);
+    auto t1 = std::chrono::steady_clock::now();
+    stats_.compileDurationMs = std::chrono::duration<double, std::milli>(t1 - t0).count();
     return std::move(module_);
 }
 
@@ -170,7 +177,7 @@ void BytecodeCompiler::compileFunction(const std::string& name,
             FnState dpState;
             dpState.protoIndex = dpIdx;
             dpState.scopeDepth = 1;
-            dpState.locals.push_back(Local{"", 1, false, true});
+            dpState.locals.push_back(Local{"", 1, false, true, false, Value{}});
             states_.push_back(std::move(dpState));
 
             compileExpr(p.defaultValue.get());
@@ -189,9 +196,9 @@ void BytecodeCompiler::compileFunction(const std::string& name,
     FnState fnState;
     fnState.protoIndex = protoIdx;
     fnState.scopeDepth = 1;
-    fnState.locals.push_back(Local{hasThis ? "this" : "", 1, false, true});
+    fnState.locals.push_back(Local{hasThis ? "this" : "", 1, false, true, false, Value{}});
     for (const auto& p : params) {
-        fnState.locals.push_back(Local{p.name, 1, false, false});
+        fnState.locals.push_back(Local{p.name, 1, false, false, false, Value{}});
     }
     states_.push_back(std::move(fnState));
 
@@ -226,6 +233,13 @@ void BytecodeCompiler::compileStmt(const Stmt* stmt) {
             emitByte(letStmt->isConst ? 1 : 0, letStmt->span);
         } else {
             addLocal(letStmt->name, letStmt->isConst);
+            if (optLevel_ >= OptimizationLevel::O1 && letStmt->isConst) {
+                Value cval;
+                if (tryEvalPureLiteral(letStmt->initializer.get(), cval)) {
+                    cur().locals.back().hasConstVal = true;
+                    cur().locals.back().constVal = std::move(cval);
+                }
+            }
         }
     } else if (auto* sayStmt = dynamic_cast<const SayStmt*>(stmt)) {
         compileExpr(sayStmt->expr.get());
@@ -236,6 +250,18 @@ void BytecodeCompiler::compileStmt(const Stmt* stmt) {
     } else if (auto* blockStmt = dynamic_cast<const BlockStmt*>(stmt)) {
         compileBlock(blockStmt);
     } else if (auto* ifStmt = dynamic_cast<const IfStmt*>(stmt)) {
+        if (optLevel_ >= OptimizationLevel::O1) {
+            Value condVal;
+            if (tryEvalPureLiteral(ifStmt->condition.get(), condVal) && condVal.isBool()) {
+                stats_.controlFlowSimplified++;
+                if (condVal.asBool()) {
+                    compileBlock(ifStmt->thenBranch.get());
+                } else if (ifStmt->elseBranch) {
+                    compileStmt(ifStmt->elseBranch.get());
+                }
+                return;
+            }
+        }
         compileExpr(ifStmt->condition.get());
         size_t thenJump = emitJump(OpCode::OP_JUMP_IF_FALSE, ifStmt->span);
         compileBlock(ifStmt->thenBranch.get());
@@ -246,6 +272,13 @@ void BytecodeCompiler::compileStmt(const Stmt* stmt) {
         }
         patchJump(elseJump, ifStmt->span);
     } else if (auto* whileStmt = dynamic_cast<const WhileStmt*>(stmt)) {
+        if (optLevel_ >= OptimizationLevel::O1) {
+            Value condVal;
+            if (tryEvalPureLiteral(whileStmt->condition.get(), condVal) && condVal.isBool() && !condVal.asBool()) {
+                stats_.controlFlowSimplified++;
+                return;
+            }
+        }
         size_t loopStart = chunk().code.size();
         cur().loops.push_back(LoopContext{loopStart, cur().scopeDepth, cur().activeFinallyBlocks.size(), {}});
 
@@ -487,34 +520,100 @@ void BytecodeCompiler::compileStmt(const Stmt* stmt) {
     }
 }
 
-bool BytecodeCompiler::tryConstantFold(const Expr* expr) {
-    auto* bin = dynamic_cast<const BinaryExpr*>(expr);
-    if (!bin) return false;
-    auto* l = dynamic_cast<const LiteralExpr*>(bin->left.get());
-    auto* r = dynamic_cast<const LiteralExpr*>(bin->right.get());
-    if (!l || !r) return false;
+void BytecodeCompiler::emitConstantValue(const Value& val, const SourceSpan& span) {
+    if (val.isNull()) {
+        emitOp(OpCode::OP_NULL, span);
+    } else if (val.isBool()) {
+        emitOp(val.asBool() ? OpCode::OP_TRUE : OpCode::OP_FALSE, span);
+    } else {
+        emitOpU16(OpCode::OP_CONSTANT, chunk().addConstant(val), span);
+    }
+}
 
-    if (auto* li = std::get_if<int64_t>(&l->value)) {
-        if (auto* ri = std::get_if<int64_t>(&r->value)) {
-            int64_t a = *li, b = *ri;
+bool BytecodeCompiler::tryEvalPureLiteral(const Expr* expr, Value& outVal) const {
+    if (!expr) return false;
+    if (auto* lit = dynamic_cast<const LiteralExpr*>(expr)) {
+        if (std::holds_alternative<std::monostate>(lit->value)) { outVal = Value(); return true; }
+        if (auto* bv = std::get_if<bool>(&lit->value)) { outVal = Value(*bv); return true; }
+        if (auto* iv = std::get_if<int64_t>(&lit->value)) { outVal = Value(*iv); return true; }
+        if (auto* sv = std::get_if<std::string>(&lit->value)) { outVal = Value(*sv); return true; }
+        return false;
+    }
+    if (auto* grp = dynamic_cast<const GroupingExpr*>(expr)) {
+        return tryEvalPureLiteral(grp->inner.get(), outVal);
+    }
+    if (auto* un = dynamic_cast<const UnaryExpr*>(expr)) {
+        Value opv;
+        if (!tryEvalPureLiteral(un->operand.get(), opv)) return false;
+        if (un->op == "!") {
+            if (!opv.isBool()) return false;
+            outVal = Value(!opv.asBool());
+            return true;
+        }
+        if (un->op == "-") {
+            if (!opv.isInt() || opv.asInt() == std::numeric_limits<int64_t>::min()) return false;
+            outVal = Value(-opv.asInt());
+            return true;
+        }
+        if (un->op == "+") {
+            if (!opv.isInt()) return false;
+            outVal = opv;
+            return true;
+        }
+        return false;
+    }
+    if (auto* bin = dynamic_cast<const BinaryExpr*>(expr)) {
+        Value lv, rv;
+        if (!tryEvalPureLiteral(bin->left.get(), lv) || !tryEvalPureLiteral(bin->right.get(), rv)) {
+            return false;
+        }
+        if (lv.isInt() && rv.isInt()) {
+            int64_t a = lv.asInt(), b = rv.asInt();
             if (bin->op == "+" && ((b > 0 && a <= std::numeric_limits<int64_t>::max() - b) ||
                                    (b <= 0 && a >= std::numeric_limits<int64_t>::min() - b))) {
-                emitOpU16(OpCode::OP_CONSTANT, chunk().addConstant(Value(a + b)), bin->span);
+                outVal = Value(a + b);
                 return true;
             }
             if (bin->op == "-" && ((b < 0 && a <= std::numeric_limits<int64_t>::max() + b) ||
                                    (b >= 0 && a >= std::numeric_limits<int64_t>::min() + b))) {
-                emitOpU16(OpCode::OP_CONSTANT, chunk().addConstant(Value(a - b)), bin->span);
+                outVal = Value(a - b);
                 return true;
             }
             if (bin->op == "*" && (a == 0 || b == 0 ||
                                    (a > 0 && b > 0 && a <= std::numeric_limits<int64_t>::max() / b))) {
-                emitOpU16(OpCode::OP_CONSTANT, chunk().addConstant(Value(a * b)), bin->span);
+                outVal = Value(a * b);
                 return true;
             }
+            if (bin->op == "<") { outVal = Value(a < b); return true; }
+            if (bin->op == "<=") { outVal = Value(a <= b); return true; }
+            if (bin->op == ">") { outVal = Value(a > b); return true; }
+            if (bin->op == ">=") { outVal = Value(a >= b); return true; }
+            if (bin->op == "==") { outVal = Value(a == b); return true; }
+            if (bin->op == "!=") { outVal = Value(a != b); return true; }
+        } else if (lv.isString() && rv.isString()) {
+            if (bin->op == "+") { outVal = Value(lv.asString() + rv.asString()); return true; }
+            if (bin->op == "==") { outVal = Value(lv.asString() == rv.asString()); return true; }
+            if (bin->op == "!=") { outVal = Value(lv.asString() != rv.asString()); return true; }
+            if (bin->op == "<") { outVal = Value(lv.asString() < rv.asString()); return true; }
+            if (bin->op == "<=") { outVal = Value(lv.asString() <= rv.asString()); return true; }
+            if (bin->op == ">") { outVal = Value(lv.asString() > rv.asString()); return true; }
+            if (bin->op == ">=") { outVal = Value(lv.asString() >= rv.asString()); return true; }
+        } else if (lv.isBool() && rv.isBool()) {
+            if (bin->op == "==") { outVal = Value(lv.asBool() == rv.asBool()); return true; }
+            if (bin->op == "!=") { outVal = Value(lv.asBool() != rv.asBool()); return true; }
         }
     }
     return false;
+}
+
+bool BytecodeCompiler::tryConstantFold(const Expr* expr) {
+    if (optLevel_ < OptimizationLevel::O1) return false;
+    if (dynamic_cast<const LiteralExpr*>(expr)) return false;
+    Value folded;
+    if (!tryEvalPureLiteral(expr, folded)) return false;
+    emitConstantValue(folded, expr->span);
+    stats_.constantFolds++;
+    return true;
 }
 
 void BytecodeCompiler::compileExpr(const Expr* expr) {
@@ -536,7 +635,13 @@ void BytecodeCompiler::compileExpr(const Expr* expr) {
     } else if (auto* id = dynamic_cast<const IdentifierExpr*>(expr)) {
         int local = resolveLocal(states_.size() - 1, id->name);
         if (local != -1) {
-            emitOpU16(OpCode::OP_GET_LOCAL, static_cast<uint16_t>(local), id->span);
+            const auto& loc = cur().locals[static_cast<size_t>(local)];
+            if (optLevel_ >= OptimizationLevel::O1 && loc.isConst && loc.hasConstVal && !loc.isCaptured) {
+                emitConstantValue(loc.constVal, id->span);
+                stats_.constPropagations++;
+            } else {
+                emitOpU16(OpCode::OP_GET_LOCAL, static_cast<uint16_t>(local), id->span);
+            }
         } else {
             int upv = resolveUpvalue(states_.size() - 1, id->name);
             if (upv != -1) {

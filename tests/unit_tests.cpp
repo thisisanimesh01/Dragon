@@ -1602,6 +1602,160 @@ TEST_CASE(phase3_m3_ast_lsp_and_tooling_coverage) {
     }
 }
 
+TEST_CASE(phase4_m1_bytecode_optimizer_passes_and_parity) {
+    auto compileWith = [](const std::string& src, OptimizationLevel lvl, OptimizationStats* outStats = nullptr) {
+        Program prog = parse(tokenize(src, "<opt_test.drn>"));
+        SemanticAnalyzer sem;
+        sem.analyze(prog);
+        BytecodeCompiler comp(lvl);
+        BytecodeModule mod = comp.compile(prog, "<opt_test.drn>");
+        if (outStats) *outStats = comp.stats();
+        return mod;
+    };
+
+    auto execVm = [](const BytecodeModule& mod, OptimizationLevel lvl) {
+        DragonVM vm;
+        vm.setOptimizationLevel(lvl);
+        std::ostringstream oss;
+        auto* oldBuf = std::cout.rdbuf(oss.rdbuf());
+        try {
+            vm.execute(mod);
+        } catch (...) {
+            std::cout.rdbuf(oldBuf);
+            throw;
+        }
+        std::cout.rdbuf(oldBuf);
+        return oss.str();
+    };
+
+    // 1. Constant folding (binary int, unary, string concat, bool cmp) + overflow safety
+    {
+        const std::string src =
+            "say (2 + 3 * 4)\n"
+            "say (-(-7))\n"
+            "say (!false)\n"
+            "say (\"dra\" + \"gon\")\n"
+            "say (10 > 3)\n"
+            "say (true == false)\n"
+            "try { say (9223372036854775807 + 1) } catch e { say e[\"type\"] }\n"
+            "try { say (10 / 0) } catch e2 { say e2[\"type\"] }\n";
+        OptimizationStats st0, st1;
+        auto m0 = compileWith(src, OptimizationLevel::O0, &st0);
+        auto m1 = compileWith(src, OptimizationLevel::O1, &st1);
+        require(st1.constantFolds >= 5, "expected constant folds in -O1");
+        require(st1.instructionsAfter < st0.instructionsAfter, "expected fewer instructions in -O1");
+        std::string treeOut = runCode(src);
+        std::string vm0Out = execVm(m0, OptimizationLevel::O0);
+        std::string vm1Out = execVm(m1, OptimizationLevel::O1);
+        require(vm0Out == treeOut && vm1Out == treeOut, "constant folding 3-way parity");
+    }
+
+    // 2. Conservative const propagation & control-flow simplification
+    {
+        const std::string src =
+            "def f() {\n"
+            "    const A = 10\n"
+            "    const B = 20\n"
+            "    if true {\n"
+            "        return A + B\n"
+            "    } else {\n"
+            "        return 999\n"
+            "    }\n"
+            "    return 1234\n"
+            "}\n"
+            "def g() {\n"
+            "    while false { say \"dead\" }\n"
+            "    return 7\n"
+            "}\n"
+            "say f()\n"
+            "say g()\n";
+        OptimizationStats st0, st1;
+        auto m0 = compileWith(src, OptimizationLevel::O0, &st0);
+        auto m1 = compileWith(src, OptimizationLevel::O1, &st1);
+        require(st1.constPropagations >= 2, "expected const propagation");
+        require(st1.controlFlowSimplified >= 2, "expected constant-condition simplification");
+        require(st1.deadCodeEliminated >= 1, "expected dead-code elimination");
+        require(st1.instructionsAfter < st0.instructionsAfter, "expected smaller bytecode");
+        std::string treeOut = runCode(src);
+        require(execVm(m0, OptimizationLevel::O0) == treeOut, "-O0 control-flow parity");
+        require(execVm(m1, OptimizationLevel::O1) == treeOut, "-O1 control-flow parity");
+    }
+
+    // 3. Peephole, redundant stack ops, and double-negation elimination on booleans
+    {
+        const std::string src =
+            "123\n"
+            "true\n"
+            "null\n"
+            "def check(a, b) { return (a < b) && (b > 0) }\n"
+            "say check(2, 5)\n"
+            "say check(5, 2)\n"
+            "say (!(!check(1, 3)))\n";
+        OptimizationStats st0, st1;
+        auto m0 = compileWith(src, OptimizationLevel::O0, &st0);
+        auto m1 = compileWith(src, OptimizationLevel::O1, &st1);
+        require(st1.peepholeApplied >= 3, "expected peephole transformations");
+        std::string treeOut = runCode(src);
+        require(execVm(m0, OptimizationLevel::O0) == treeOut, "-O0 peephole parity");
+        require(execVm(m1, OptimizationLevel::O1) == treeOut, "-O1 peephole parity");
+    }
+
+    // 4. Signed-zero (-0.0 vs +0.0) & mutable object identity preserved
+    {
+        const std::string src =
+            "let xs = [1, 2]\n"
+            "let ys = [1, 2]\n"
+            "push(xs, 3)\n"
+            "say len(xs)\n"
+            "say len(ys)\n"
+            "let a = 0.0\n"
+            "let b = -0.0\n"
+            "say (a == b)\n"
+            "say (str(a))\n"
+            "say (str(b))\n";
+        OptimizationStats st1;
+        auto m0 = compileWith(src, OptimizationLevel::O0);
+        auto m1 = compileWith(src, OptimizationLevel::O1, &st1);
+        std::string treeOut = runCode(src);
+        require(execVm(m0, OptimizationLevel::O0) == treeOut, "-O0 mutable/signed-zero parity");
+        require(execVm(m1, OptimizationLevel::O1) == treeOut, "-O1 mutable/signed-zero parity");
+    }
+
+    // 5. Try/catch/finally jump remapping integrity under -O1
+    {
+        const std::string src =
+            "def work(flag) {\n"
+            "    try {\n"
+            "        if flag { throw \"err\" }\n"
+            "        return 1\n"
+            "    } catch e {\n"
+            "        say \"caught:${e}\"\n"
+            "        return 2\n"
+            "    } finally {\n"
+            "        say \"fin:${flag}\"\n"
+            "    }\n"
+            "}\n"
+            "say work(false)\n"
+            "say work(true)\n";
+        auto m0 = compileWith(src, OptimizationLevel::O0);
+        auto m1 = compileWith(src, OptimizationLevel::O1);
+        std::string treeOut = runCode(src);
+        require(execVm(m0, OptimizationLevel::O0) == treeOut, "-O0 try/finally parity");
+        require(execVm(m1, OptimizationLevel::O1) == treeOut, "-O1 try/finally parity");
+    }
+
+    // 6. Optimization stats formatter & serialization round-trip of -O1 module
+    {
+        OptimizationStats st1;
+        auto m1 = compileWith("say (1 + 2 + 3 + 4)\n", OptimizationLevel::O1, &st1);
+        std::string formatted = formatOptimizationStats(st1, OptimizationLevel::O1);
+        require(formatted.find("[OPT] level=-O1") != std::string::npos, "formatOptimizationStats header");
+        auto bytes = serializeBytecode(m1);
+        auto roundTrip = deserializeBytecode(bytes, "<opt_rt.drnc>");
+        require(execVm(roundTrip, OptimizationLevel::O1) == "10\n", "-O1 .drnc round-trip");
+    }
+}
+
 } // namespace
 
 int main() {

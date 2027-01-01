@@ -1,0 +1,21 @@
+// Demo 12: Constant propagation, constant-condition simplification, and dead-code elimination
+def compute() {
+    const BASE = 10
+    const OFFSET = 5
+    if true {
+        return BASE + OFFSET * 2
+    } else {
+        return 999
+    }
+    return 1234
+}
+
+def skip_loop() {
+    while false {
+        say "unreachable"
+    }
+    return 7
+}
+
+say "compute: ${compute()}"
+say "skip_loop: ${skip_loop()}"

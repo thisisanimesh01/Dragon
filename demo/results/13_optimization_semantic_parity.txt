@@ -1,0 +1,40 @@
+Test Case: 13_optimization_semantic_parity.drn
+Status: PASS
+Expected Exit Code: 0
+Engine Parity: MATCH
+
+=== Tree-Walk Engine (--engine=tree) ===
+Exit Code: 0
+Output:
+check(2,5): true
+check(5,2): false
+len(xs)=3, len(ys)=2
+0.0 == -0.0: true, str: 0, -0
+finally:false
+ok
+finally:true
+caught:boom
+
+=== Bytecode VM Engine (--engine=vm -O0) ===
+Exit Code: 0
+Output:
+check(2,5): true
+check(5,2): false
+len(xs)=3, len(ys)=2
+0.0 == -0.0: true, str: 0, -0
+finally:false
+ok
+finally:true
+caught:boom
+
+=== Bytecode VM Engine (--engine=vm -O1) ===
+Exit Code: 0
+Output:
+check(2,5): true
+check(5,2): false
+len(xs)=3, len(ys)=2
+0.0 == -0.0: true, str: 0, -0
+finally:false
+ok
+finally:true
+caught:boom

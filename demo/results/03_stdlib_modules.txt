@@ -15,7 +15,19 @@ parsed project = Dragon
 basename = app.drn
 seeded rand_int = 87
 
-=== Bytecode VM Engine (--engine=vm) ===
+=== Bytecode VM Engine (--engine=vm -O0) ===
+Exit Code: 0
+Output:
+round(3.6) = 4
+starts_with = true
+replace = baz bar baz
+sum of squares = 30
+json = {"items":[1,2,3],"version":"0.2.0","project":"Dragon"}
+parsed project = Dragon
+basename = app.drn
+seeded rand_int = 87
+
+=== Bytecode VM Engine (--engine=vm -O1) ===
 Exit Code: 0
 Output:
 round(3.6) = 4

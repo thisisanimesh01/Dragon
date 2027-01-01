@@ -1,0 +1,43 @@
+Test Case: 11_constant_folding.drn
+Status: PASS
+Expected Exit Code: 0
+Engine Parity: MATCH
+
+=== Tree-Walk Engine (--engine=tree) ===
+Exit Code: 0
+Output:
+14
+50
+42
+true
+dragon
+true
+false
+overflow: runtime
+div0: runtime
+
+=== Bytecode VM Engine (--engine=vm -O0) ===
+Exit Code: 0
+Output:
+14
+50
+42
+true
+dragon
+true
+false
+overflow: runtime
+div0: runtime
+
+=== Bytecode VM Engine (--engine=vm -O1) ===
+Exit Code: 0
+Output:
+14
+50
+42
+true
+dragon
+true
+false
+overflow: runtime
+div0: runtime

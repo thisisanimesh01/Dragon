@@ -43,24 +43,28 @@ for drn_file in "${test_files[@]}"; do
     tree_out="$("$DRAGON_BIN" --engine=tree "$drn_file" 2>&1)"
     tree_exit=$?
 
-    vm_out="$("$DRAGON_BIN" --engine=vm "$drn_file" 2>&1)"
+    vm_out="$("$DRAGON_BIN" --engine=vm -O0 "$drn_file" 2>&1)"
     vm_exit=$?
 
-    if [ "$tree_exit" -eq "$expected_exit" ] && [ "$vm_exit" -eq "$expected_exit" ]; then
+    vm_o1_out="$("$DRAGON_BIN" --engine=vm -O1 "$drn_file" 2>&1)"
+    vm_o1_exit=$?
+
+    if [ "$tree_exit" -eq "$expected_exit" ] && [ "$vm_exit" -eq "$expected_exit" ] && [ "$vm_o1_exit" -eq "$expected_exit" ]; then
         if [ "$expected_exit" -eq 0 ]; then
             status_label="PASS"
         else
             status_label="EXPECTED_ERROR($expected_exit)"
         fi
     else
-        status_label="UNEXPECTED_FAILURE(expected=$expected_exit, tree=$tree_exit, vm=$vm_exit)"
+        status_label="UNEXPECTED_FAILURE(expected=$expected_exit, tree=$tree_exit, vm_o0=$vm_exit, vm_o1=$vm_o1_exit)"
         unexpected_failures=$((unexpected_failures + 1))
     fi
 
-    if [ "$tree_exit" -eq "$vm_exit" ] && [ "$tree_out" = "$vm_out" ]; then
+    if [ "$tree_exit" -eq "$vm_exit" ] && [ "$tree_exit" -eq "$vm_o1_exit" ] && \
+       [ "$tree_out" = "$vm_out" ] && [ "$tree_out" = "$vm_o1_out" ]; then
         parity_status="MATCH"
         parity_matches=$((parity_matches + 1))
-    elif [ "$tree_exit" -eq "$vm_exit" ]; then
+    elif [ "$tree_exit" -eq "$vm_exit" ] && [ "$tree_exit" -eq "$vm_o1_exit" ]; then
         parity_status="EXIT_MATCH_DIAGNOSTIC_DIFFER"
         parity_diffs=$((parity_diffs + 1))
     else
@@ -81,7 +85,7 @@ for drn_file in "${test_files[@]}"; do
         else
             printf '<empty>\n'
         fi
-        printf '\n=== Bytecode VM Engine (--engine=vm) ===\n'
+        printf '\n=== Bytecode VM Engine (--engine=vm -O0) ===\n'
         printf 'Exit Code: %d\n' "$vm_exit"
         printf 'Output:\n'
         if [ -n "$vm_out" ]; then
@@ -89,10 +93,18 @@ for drn_file in "${test_files[@]}"; do
         else
             printf '<empty>\n'
         fi
+        printf '\n=== Bytecode VM Engine (--engine=vm -O1) ===\n'
+        printf 'Exit Code: %d\n' "$vm_o1_exit"
+        printf 'Output:\n'
+        if [ -n "$vm_o1_out" ]; then
+            printf '%s\n' "$vm_o1_out"
+        else
+            printf '<empty>\n'
+        fi
     } > "$result_file"
 
-    printf '[%s] %s.drn (status=%s, tree=%d, vm=%d, parity=%s) -> results/%s.txt\n' \
-        "$base_name" "$base_name" "$status_label" "$tree_exit" "$vm_exit" "$parity_status" "$base_name"
+    printf '[%s] %s.drn (status=%s, tree=%d, vm_o0=%d, vm_o1=%d, parity=%s) -> results/%s.txt\n' \
+        "$base_name" "$base_name" "$status_label" "$tree_exit" "$vm_exit" "$vm_o1_exit" "$parity_status" "$base_name"
 done
 
 printf '\nRan %d demonstrations (%d engine parity matches, %d differences, %d unexpected failures).\n' \

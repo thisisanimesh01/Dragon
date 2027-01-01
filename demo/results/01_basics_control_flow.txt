@@ -11,7 +11,15 @@ Welcome, World!
 Loop sum (skipping 3): 12
 Variadic sum: 100
 
-=== Bytecode VM Engine (--engine=vm) ===
+=== Bytecode VM Engine (--engine=vm -O0) ===
+Exit Code: 0
+Output:
+Hello, Dragon!
+Welcome, World!
+Loop sum (skipping 3): 12
+Variadic sum: 100
+
+=== Bytecode VM Engine (--engine=vm -O1) ===
 Exit Code: 0
 Output:
 Hello, Dragon!

@@ -12,7 +12,17 @@ Output:
 Call stack (most recent call last):
   in divide (/Users/animeshyadav/Desktop/project/dragon/demo/test_cases/05_runtime_error_diagnostic.drn:6)
 
-=== Bytecode VM Engine (--engine=vm) ===
+=== Bytecode VM Engine (--engine=vm -O0) ===
+Exit Code: 5
+Output:
+/Users/animeshyadav/Desktop/project/dragon/demo/test_cases/05_runtime_error_diagnostic.drn:3:14: runtime error: Division by zero
+  3 |     return a / b
+    |              ^
+Call stack (most recent call last):
+  in /Users/animeshyadav/Desktop/project/dragon/demo/test_cases/05_runtime_error_diagnostic.drn
+  in divide (/Users/animeshyadav/Desktop/project/dragon/demo/test_cases/05_runtime_error_diagnostic.drn:6)
+
+=== Bytecode VM Engine (--engine=vm -O1) ===
 Exit Code: 5
 Output:
 /Users/animeshyadav/Desktop/project/dragon/demo/test_cases/05_runtime_error_diagnostic.drn:3:14: runtime error: Division by zero
