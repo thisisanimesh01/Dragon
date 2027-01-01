@@ -4,7 +4,7 @@ set -euo pipefail
 DRAGON_BIN="${1:-./build/dragon}"
 
 echo "[CLI] Testing --version and --help..."
-"$DRAGON_BIN" --version | grep -q "dragon 0.2.0"
+"$DRAGON_BIN" --version | grep -q "dragon 0.3.0"
 "$DRAGON_BIN" --help | grep -q "Usage:"
 
 echo "[CLI] Testing examples/hello.drn (Tree-Walk & VM)..."

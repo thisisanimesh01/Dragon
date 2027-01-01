@@ -1,6 +1,7 @@
 # Changelog
 
-## Unreleased (Phase 4 M1–M3 for v0.3.0)
+## v0.3.0 (2027-01-01)
+- **Release Scope**: Promoted Phase 4 compiler and VM performance optimizations (candidate `c617a25`). Defaults remain `--engine=tree` and `-O0`; `--engine=vm`, `-O1`, Tracing GC, local-only Package Manager, and LSP/VS Code extension retain their documented experimental/scoped labels.
 - **Bytecode Compiler Optimization (M1)**: Added `-O0`/`-O1` optimization pipeline (`src/optimizer.h/cpp`), pure literal constant folding, conservative `const` propagation, constant-condition simplification, DCE, peephole/stack-op cleanup, jump threading, bitwise-exact constant-pool deduplication, and `--opt-stats` (PR #21).
 - **VM Execution & Memory Optimization (M2)**: Eliminated per-instruction `SourceSpan` copies, added in-place `int64_t` arithmetic/comparison fast paths, pre-reserved `stack_`/`frames_`, and added opt-in `totalAllocations`/`peakBytesAllocated`/`callsExecuted` instrumentation — achieving 2.0x–3.9x VM speedups on M1 benchmarks (PR #23).
 - **Benchmarking & Release Acceptance (M3)**: Added isolated `v0.2.0` vs current 9-workload benchmark & macOS peak RSS matrix (`docs/BENCHMARKS.md`, `benchmarks/results.json`), fast-path fallback & `SourceSpan`/version compatibility tests, 20,500-iteration 3-way differential fuzzing, and demos `17`–`19`. Defaults remain `--engine=tree` and `-O0`.
