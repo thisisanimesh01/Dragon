@@ -1,0 +1,31 @@
+Test Case: 17_mixed_type_fast_paths.drn
+Status: PASS
+Expected Exit Code: 0
+Engine Parity: MATCH
+
+=== Tree-Walk Engine (--engine=tree) ===
+Exit Code: 0
+Output:
+mixed add: 5.5, str: dragon, list: [1, 2]
+cmp: true, true, true
+nan: false, true, true
+float div0: runtime
+unary err: runtime
+
+=== Bytecode VM Engine (--engine=vm -O0) ===
+Exit Code: 0
+Output:
+mixed add: 5.5, str: dragon, list: [1, 2]
+cmp: true, true, true
+nan: false, true, true
+float div0: runtime
+unary err: runtime
+
+=== Bytecode VM Engine (--engine=vm -O1) ===
+Exit Code: 0
+Output:
+mixed add: 5.5, str: dragon, list: [1, 2]
+cmp: true, true, true
+nan: false, true, true
+float div0: runtime
+unary err: runtime

@@ -1824,6 +1824,81 @@ TEST_CASE(phase4_m2_vm_execution_and_gc_stress) {
     }
 }
 
+TEST_CASE(phase4_m3_fast_path_fallbacks_and_coverage) {
+    // 1. Exercise non-int fallback branches of EVERY in-place integer fast path in vm.cpp
+    {
+        const std::string src =
+            "let f = 2.5\n"
+            "let i = 3\n"
+            "say (f + i)\n"
+            "say (f - 0.5)\n"
+            "say (f * 2.0)\n"
+            "say (f / 0.5)\n"
+            "say (\"a\" + \"b\")\n"
+            "say ([1] + [2])\n"
+            "say (f == 2.5)\n"
+            "say (f != 3.0)\n"
+            "say (f < 3.0)\n"
+            "say (f <= 2.5)\n"
+            "say (f > 2.0)\n"
+            "say (f >= 2.5)\n"
+            "say (\"a\" < \"b\")\n"
+            "say (null == null)\n"
+            "say (-f)\n"
+            "say (+f)\n"
+            "say (+i)\n"
+            "let inf = pow(10.0, 308.0) * 10.0\n"
+            "let nan = inf - inf\n"
+            "say (nan == nan)\n"
+            "say (nan != nan)\n"
+            "say (nan < 1.0)\n"
+            "say (0.0 == -0.0)\n"
+            "try { say (f % 1.0) } catch e { say e[\"type\"] }\n"
+            "try { say (f / 0.0) } catch e2 { say e2[\"type\"] }\n"
+            "try { say (-\"bad\") } catch e3 { say e3[\"type\"] }\n"
+            "try { say (+\"bad\") } catch e4 { say e4[\"type\"] }\n"
+            "try { say ((9223372036854775807) * 2) } catch e5 { say e5[\"type\"] }\n"
+            "try { say ((-9223372036854775807 - 1) / -1) } catch e6 { say e6[\"type\"] }\n"
+            "try { say ((-9223372036854775807 - 1) % -1) } catch e7 { say e7[\"type\"] }\n"
+            "try { say (-(-9223372036854775807 - 1)) } catch e8 { say e8[\"type\"] }\n"
+            "try { say (\"x\" - 1) } catch e9 { say e9[\"type\"] }\n";
+        std::string treeOut = runCode(src);
+        Program prog = parse(tokenize(src, "<m3_fp.drn>"));
+        SemanticAnalyzer sem;
+        sem.analyze(prog);
+        for (OptimizationLevel lvl : {OptimizationLevel::O0, OptimizationLevel::O1}) {
+            BytecodeCompiler comp(lvl);
+            DragonVM vm;
+            vm.setOptimizationLevel(lvl);
+            std::ostringstream oss;
+            auto* oldBuf = std::cout.rdbuf(oss.rdbuf());
+            vm.execute(comp.compile(prog, "<m3_fp.drn>"));
+            std::cout.rdbuf(oldBuf);
+            require(oss.str() == treeOut, "M3 fast-path fallback parity failed");
+        }
+    }
+
+    // 2. Verify SourceSpan diagnostic lifetime on zero-copy reference binding
+    {
+        bool caught = false;
+        try {
+            runVmCode("let x = 1\nlet y = 0\nsay (x / y)\n");
+        } catch (const DragonError& err) {
+            caught = true;
+            require(err.span().line == 3, "expected error on line 3");
+            require(err.span().filename == "<test>", "expected filename preserved in span");
+        }
+        require(caught, "expected runtime error for SourceSpan verification");
+    }
+
+    // 3. Bytecode format version compatibility rejection
+    {
+        std::vector<uint8_t> badVer = {'D', 'R', 'N', 'C', 99, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+        requireThrows<DragonError>([&]() { deserializeBytecode(badVer, "<bad_ver.drnc>"); },
+                                   "incompatible drnc version rejected");
+    }
+}
+
 } // namespace
 
 int main() {

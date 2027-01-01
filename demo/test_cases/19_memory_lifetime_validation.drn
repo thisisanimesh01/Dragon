@@ -1,0 +1,23 @@
+// Demo 19: Memory lifetime, closure capture, and container isolation validation
+def make_counter(start) {
+    let n = start
+    return fn(step = 1) {
+        n += step
+        return n
+    }
+}
+
+let c1 = make_counter(10)
+let c2 = make_counter(100)
+let k = 0
+while k < 200 {
+    let scratch = [k, {"k": k}]
+    c1(1)
+    k += 1
+}
+say "c1=${c1(0)}, c2=${c2(5)}"
+
+let a = [1, 2]
+let b = [1, 2]
+push(a, 3)
+say "isolated: len(a)=${len(a)}, len(b)=${len(b)}"
