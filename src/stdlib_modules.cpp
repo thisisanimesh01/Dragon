@@ -2,16 +2,20 @@
 
 #include "interpreter.h"
 #include "module_loader.h"
+#include "stdlib_data.h"
 #include <algorithm>
 #include <cctype>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <numeric>
 #include <random>
 #include <sstream>
+#include <unordered_set>
 
 namespace fs = std::filesystem;
 
@@ -248,7 +252,8 @@ private:
     }
 };
 
-void jsonStringifyImpl(const Value& v, std::ostringstream& oss, int depth, const SourceSpan& span) {
+void jsonStringifyImpl(const Value& v, std::ostringstream& oss, int depth,
+                       std::unordered_set<const void*>& visiting, const SourceSpan& span) {
     if (depth > 128) {
         throw DragonError(ErrorCategory::Runtime, span, "JSON stringify depth exceeded (128)");
     }
@@ -289,14 +294,23 @@ void jsonStringifyImpl(const Value& v, std::ostringstream& oss, int depth, const
         }
         oss << '"';
     } else if (v.isList()) {
+        const void* ptr = v.asList().get();
+        if (!visiting.insert(ptr).second) {
+            throw DragonError(ErrorCategory::Runtime, span, "Cannot serialize cyclic list to JSON");
+        }
         oss << '[';
         const auto& vec = *v.asList();
         for (size_t i = 0; i < vec.size(); ++i) {
             if (i > 0) oss << ',';
-            jsonStringifyImpl(vec[i], oss, depth + 1, span);
+            jsonStringifyImpl(vec[i], oss, depth + 1, visiting, span);
         }
         oss << ']';
+        visiting.erase(ptr);
     } else if (v.isMap()) {
+        const void* ptr = v.asMap().get();
+        if (!visiting.insert(ptr).second) {
+            throw DragonError(ErrorCategory::Runtime, span, "Cannot serialize cyclic map to JSON");
+        }
         oss << '{';
         bool first = true;
         for (const auto& kv : v.asMap()->entries) {
@@ -304,11 +318,12 @@ void jsonStringifyImpl(const Value& v, std::ostringstream& oss, int depth, const
             first = false;
             Value k = mapKeyToValue(kv.first);
             std::string keyStr = k.isString() ? k.asString() : k.toString();
-            jsonStringifyImpl(Value(keyStr), oss, depth + 1, span);
+            jsonStringifyImpl(Value(keyStr), oss, depth + 1, visiting, span);
             oss << ':';
-            jsonStringifyImpl(kv.second, oss, depth + 1, span);
+            jsonStringifyImpl(kv.second, oss, depth + 1, visiting, span);
         }
         oss << '}';
+        visiting.erase(ptr);
     } else {
         throw DragonError(ErrorCategory::Runtime, span,
                           "Cannot serialize value of type '" + v.typeName() + "' to JSON");
@@ -328,6 +343,9 @@ ModulePtr createStdlibModule(Interpreter& interpreter,
     auto mod = std::make_shared<ModuleData>();
     mod->name = ModuleLoader::defaultAliasFor(name);
     mod->canonicalPath = name;
+    if (populateDataStdlibModule(interpreter, name, mod, span)) {
+        return mod;
+    }
 
     if (name == "std/math") {
         mod->exports["PI"] = Value(3.14159265358979323846);
@@ -342,7 +360,14 @@ ModulePtr createStdlibModule(Interpreter& interpreter,
         addBuiltin(mod, "round", 1, 1, [](Interpreter&, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
             if (args[0].isInt()) return args[0];
             double x = needNum(args[0], "round", sp);
-            return static_cast<int64_t>(std::llround(x));
+            if (!std::isfinite(x)) {
+                throw DragonError(ErrorCategory::Runtime, sp, "round() requires a finite number");
+            }
+            double r = std::round(x);
+            if (r < -9223372036854775808.0 || r >= 9223372036854775808.0) {
+                throw DragonError(ErrorCategory::Runtime, sp, "round() result out of 64-bit integer range");
+            }
+            return static_cast<int64_t>(r);
         });
         addBuiltin(mod, "sin", 1, 1, [](Interpreter&, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
             return Value(std::sin(needNum(args[0], "sin", sp)));
@@ -366,6 +391,40 @@ ModulePtr createStdlibModule(Interpreter& interpreter,
             if (compareNumbers(args[0], args[1], u) < 0) return args[1];
             if (compareNumbers(args[0], args[2], u) > 0) return args[2];
             return args[0];
+        });
+        addBuiltin(mod, "exp", 1, 1, [](Interpreter&, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
+            return std::exp(needNum(args[0], "exp", sp));
+        });
+        addBuiltin(mod, "gcd", 2, 2, [](Interpreter&, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
+            if (!args[0].isInt() || !args[1].isInt()) {
+                throw DragonError(ErrorCategory::Runtime, sp, "gcd() expects two integers");
+            }
+            int64_t a = args[0].asInt();
+            int64_t b = args[1].asInt();
+            if (a == std::numeric_limits<int64_t>::min() &&
+                (b == 0 || b == std::numeric_limits<int64_t>::min())) {
+                throw DragonError(ErrorCategory::Runtime, sp, "gcd() integer overflow");
+            }
+            return std::gcd(a, b);
+        });
+        addBuiltin(mod, "lcm", 2, 2, [](Interpreter&, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
+            if (!args[0].isInt() || !args[1].isInt()) {
+                throw DragonError(ErrorCategory::Runtime, sp, "lcm() expects two integers");
+            }
+            int64_t a = args[0].asInt();
+            int64_t b = args[1].asInt();
+            if (a == 0 || b == 0) return int64_t(0);
+            if (a == std::numeric_limits<int64_t>::min() || b == std::numeric_limits<int64_t>::min()) {
+                throw DragonError(ErrorCategory::Runtime, sp, "lcm() integer overflow");
+            }
+            int64_t ua = a < 0 ? -a : a;
+            int64_t ub = b < 0 ? -b : b;
+            int64_t g = std::gcd(ua, ub);
+            int64_t div = ua / g;
+            if (div > std::numeric_limits<int64_t>::max() / ub) {
+                throw DragonError(ErrorCategory::Runtime, sp, "lcm() integer overflow");
+            }
+            return div * ub;
         });
         return mod;
     }
@@ -413,6 +472,102 @@ ModulePtr createStdlibModule(Interpreter& interpreter,
             size_t pos = args[0].asString().find(args[1].asString());
             return Value(pos == std::string::npos ? int64_t(-1) : static_cast<int64_t>(pos));
         });
+        addBuiltin(mod, "repeat", 2, 2, [](Interpreter&, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
+            if (!args[0].isString() || !args[1].isInt()) {
+                throw DragonError(ErrorCategory::Runtime, sp, "repeat() expects (string, int)");
+            }
+            int64_t count = args[1].asInt();
+            if (count < 0) {
+                throw DragonError(ErrorCategory::Runtime, sp, "repeat() count must be non-negative");
+            }
+            const std::string& s = args[0].asString();
+            constexpr size_t kMaxRepeatBytes = 16 * 1024 * 1024;
+            if (count > 0 && !s.empty() && static_cast<size_t>(count) > kMaxRepeatBytes / s.size()) {
+                throw DragonError(ErrorCategory::Runtime, sp, "repeat() result exceeds maximum string size");
+            }
+            std::string out;
+            out.reserve(s.size() * static_cast<size_t>(count));
+            for (int64_t i = 0; i < count; ++i) out += s;
+            return Value(std::move(out));
+        });
+        addBuiltin(mod, "pad_left", 2, 3, [](Interpreter&, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
+            if (!args[0].isString() || !args[1].isInt()) {
+                throw DragonError(ErrorCategory::Runtime, sp, "pad_left() expects (string, int, [string])");
+            }
+            int64_t width = args[1].asInt();
+            std::string fill = " ";
+            if (args.size() == 3) {
+                if (!args[2].isString() || args[2].asString().empty()) {
+                    throw DragonError(ErrorCategory::Runtime, sp, "pad_left() fill must be a non-empty string");
+                }
+                fill = args[2].asString();
+            }
+            const std::string& s = args[0].asString();
+            if (width <= 0 || s.size() >= static_cast<size_t>(width)) return args[0];
+            constexpr size_t kMaxPadBytes = 16 * 1024 * 1024;
+            if (static_cast<size_t>(width) > kMaxPadBytes) {
+                throw DragonError(ErrorCategory::Runtime, sp, "pad_left() width exceeds maximum string size");
+            }
+            size_t needed = static_cast<size_t>(width) - s.size();
+            std::string pad;
+            pad.reserve(needed);
+            while (pad.size() < needed) {
+                size_t rem = needed - pad.size();
+                pad.append(fill, 0, std::min(rem, fill.size()));
+            }
+            return Value(pad + s);
+        });
+        addBuiltin(mod, "pad_right", 2, 3, [](Interpreter&, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
+            if (!args[0].isString() || !args[1].isInt()) {
+                throw DragonError(ErrorCategory::Runtime, sp, "pad_right() expects (string, int, [string])");
+            }
+            int64_t width = args[1].asInt();
+            std::string fill = " ";
+            if (args.size() == 3) {
+                if (!args[2].isString() || args[2].asString().empty()) {
+                    throw DragonError(ErrorCategory::Runtime, sp, "pad_right() fill must be a non-empty string");
+                }
+                fill = args[2].asString();
+            }
+            const std::string& s = args[0].asString();
+            if (width <= 0 || s.size() >= static_cast<size_t>(width)) return args[0];
+            constexpr size_t kMaxPadBytes = 16 * 1024 * 1024;
+            if (static_cast<size_t>(width) > kMaxPadBytes) {
+                throw DragonError(ErrorCategory::Runtime, sp, "pad_right() width exceeds maximum string size");
+            }
+            size_t needed = static_cast<size_t>(width) - s.size();
+            std::string out = s;
+            out.reserve(static_cast<size_t>(width));
+            while (out.size() < static_cast<size_t>(width)) {
+                size_t rem = static_cast<size_t>(width) - out.size();
+                out.append(fill, 0, std::min(rem, fill.size()));
+            }
+            (void)needed;
+            return Value(std::move(out));
+        });
+        addBuiltin(mod, "split_lines", 1, 1, [](Interpreter&, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
+            if (!args[0].isString()) {
+                throw DragonError(ErrorCategory::Runtime, sp, "split_lines() expects a string");
+            }
+            const std::string& s = args[0].asString();
+            auto res = std::make_shared<std::vector<Value>>();
+            size_t start = 0;
+            for (size_t i = 0; i < s.size(); ++i) {
+                if (s[i] == '\r' || s[i] == '\n') {
+                    res->push_back(Value(s.substr(start, i - start)));
+                    if (s[i] == '\r' && i + 1 < s.size() && s[i + 1] == '\n') {
+                        ++i;
+                    }
+                    start = i + 1;
+                }
+            }
+            if (start < s.size() || s.empty()) {
+                if (!s.empty()) {
+                    res->push_back(Value(s.substr(start)));
+                }
+            }
+            return Value(res);
+        });
         return mod;
     }
 
@@ -428,7 +583,7 @@ ModulePtr createStdlibModule(Interpreter& interpreter,
         addBuiltin(mod, "sort", 1, 1, [](Interpreter&, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
             if (!args[0].isList()) throw DragonError(ErrorCategory::Runtime, sp, "sort() expects a list");
             auto res = std::make_shared<std::vector<Value>>(*args[0].asList());
-            std::sort(res->begin(), res->end(), [&](const Value& a, const Value& b) {
+            std::stable_sort(res->begin(), res->end(), [&](const Value& a, const Value& b) {
                 if (a.isNumber() && b.isNumber()) {
                     bool u = false;
                     int cmp = compareNumbers(a, b, u);
@@ -478,6 +633,98 @@ ModulePtr createStdlibModule(Interpreter& interpreter,
             }
             return acc;
         });
+        addBuiltin(mod, "sort_by", 2, 2, [](Interpreter& interp, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
+            if (!args[0].isList() || !args[1].isCallable()) {
+                throw DragonError(ErrorCategory::Runtime, sp, "sort_by() expects (list, key_function)");
+            }
+            const auto& src = *args[0].asList();
+            const auto& fn = args[1].asCallable();
+            struct KeyItem {
+                Value key;
+                Value item;
+            };
+            std::vector<KeyItem> items;
+            items.reserve(src.size());
+            for (const auto& v : src) {
+                items.push_back({fn->call(interp, {v}, sp), v});
+            }
+            std::stable_sort(items.begin(), items.end(), [&](const KeyItem& a, const KeyItem& b) {
+                if (a.key.isNumber() && b.key.isNumber()) {
+                    bool u = false;
+                    int cmp = compareNumbers(a.key, b.key, u);
+                    return !u && cmp < 0;
+                }
+                if (a.key.isString() && b.key.isString()) return a.key.asString() < b.key.asString();
+                throw DragonError(ErrorCategory::Runtime, sp, "sort_by() keys must be comparable numbers or strings");
+            });
+            auto res = std::make_shared<std::vector<Value>>();
+            res->reserve(items.size());
+            for (auto& ki : items) res->push_back(std::move(ki.item));
+            return Value(res);
+        });
+        addBuiltin(mod, "unique", 1, 1, [](Interpreter&, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
+            if (!args[0].isList()) {
+                throw DragonError(ErrorCategory::Runtime, sp, "unique() expects a list");
+            }
+            auto res = std::make_shared<std::vector<Value>>();
+            std::unordered_set<MapKey> seen;
+            for (const auto& v : *args[0].asList()) {
+                MapKey k;
+                if (!toMapKey(v, k)) {
+                    throw DragonError(ErrorCategory::Runtime, sp,
+                                      "unique() elements must be hashable (null, int, bool, or string)");
+                }
+                if (seen.insert(std::move(k)).second) {
+                    res->push_back(v);
+                }
+            }
+            return Value(res);
+        });
+        addBuiltin(mod, "group_by", 2, 2, [](Interpreter& interp, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
+            if (!args[0].isList() || !args[1].isCallable()) {
+                throw DragonError(ErrorCategory::Runtime, sp, "group_by() expects (list, key_function)");
+            }
+            const auto& src = *args[0].asList();
+            const auto& fn = args[1].asCallable();
+            auto res = std::make_shared<MapData>();
+            for (const auto& item : src) {
+                Value k = fn->call(interp, {item}, sp);
+                MapKey mk;
+                if (!toMapKey(k, mk)) {
+                    throw DragonError(ErrorCategory::Runtime, sp,
+                                      "group_by() key must be hashable (null, int, bool, or string)");
+                }
+                auto it = res->entries.find(mk);
+                if (it == res->entries.end()) {
+                    auto bucket = std::make_shared<std::vector<Value>>();
+                    bucket->push_back(item);
+                    res->entries.emplace(std::move(mk), Value(bucket));
+                } else {
+                    it->second.asList()->push_back(item);
+                }
+            }
+            return Value(res);
+        });
+        addBuiltin(mod, "frequencies", 1, 1, [](Interpreter&, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
+            if (!args[0].isList()) {
+                throw DragonError(ErrorCategory::Runtime, sp, "frequencies() expects a list");
+            }
+            auto res = std::make_shared<MapData>();
+            for (const auto& item : *args[0].asList()) {
+                MapKey mk;
+                if (!toMapKey(item, mk)) {
+                    throw DragonError(ErrorCategory::Runtime, sp,
+                                      "frequencies() elements must be hashable (null, int, bool, or string)");
+                }
+                auto it = res->entries.find(mk);
+                if (it == res->entries.end()) {
+                    res->entries.emplace(std::move(mk), Value(int64_t(1)));
+                } else {
+                    it->second = Value(it->second.asInt() + 1);
+                }
+            }
+            return Value(res);
+        });
         return mod;
     }
 
@@ -489,7 +736,8 @@ ModulePtr createStdlibModule(Interpreter& interpreter,
         });
         addBuiltin(mod, "stringify", 1, 1, [](Interpreter&, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
             std::ostringstream oss;
-            jsonStringifyImpl(args[0], oss, 0, sp);
+            std::unordered_set<const void*> visiting;
+            jsonStringifyImpl(args[0], oss, 0, visiting, sp);
             return Value(oss.str());
         });
         return mod;

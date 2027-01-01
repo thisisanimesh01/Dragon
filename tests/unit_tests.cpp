@@ -1899,6 +1899,167 @@ TEST_CASE(phase4_m3_fast_path_fallbacks_and_coverage) {
     }
 }
 
+TEST_CASE(phase5_m1_data_stdlib_and_improvements) {
+    auto run3Way = [](const std::string& code, const std::string& expected) {
+        std::string treeOut = runCode(code);
+        require(treeOut == expected, "tree-walk output mismatch:\nGOT:\n" + treeOut + "\nEXPECTED:\n" + expected);
+        for (OptimizationLevel lvl : {OptimizationLevel::O0, OptimizationLevel::O1}) {
+            auto prog = parse(tokenize(code, "<p5m1.drn>"));
+            SemanticAnalyzer sem;
+            sem.analyze(prog);
+            BytecodeCompiler comp(lvl);
+            DragonVM vm;
+            vm.setOptimizationLevel(lvl);
+            std::ostringstream oss;
+            auto* oldBuf = std::cout.rdbuf(oss.rdbuf());
+            vm.execute(comp.compile(prog, "<p5m1.drn>"));
+            std::cout.rdbuf(oldBuf);
+            require(oss.str() == expected, "VM parity mismatch for Phase 5 M1");
+        }
+    };
+
+    // std/bytes
+    run3Way(R"DRN(
+import "std/bytes" as b
+let raw = b.from_utf8("Hi!")
+let z = b.zeros(2)
+let c = b.concat(raw, z)
+let sl = b.slice(c, 0, 2)
+let enc = b.from_int(4660, 2, "big")
+let dec = b.to_int(enc, "big", false)
+let sdec = b.to_int(b.from_list([255, 254]), "big", true)
+say b.len(c)
+say b.to_utf8(sl)
+say b.equals(b.from_list([72, 105]), sl)
+say b.compare(b.from_list([1, 2]), b.from_list([1, 3]))
+say dec
+say sdec
+)DRN",
+            "5\nHi\ntrue\n-1\n4660\n-2\n");
+    requireThrows<DragonError>([&]() { runCode("import \"std/bytes\" as b\nb.from_list([256])\n"); },
+                               "bytes.from_list rejects >255");
+    requireThrows<DragonError>([&]() { runCode("import \"std/bytes\" as b\nb.to_utf8([255, 254])\n"); },
+                               "bytes.to_utf8 rejects invalid UTF-8");
+    requireThrows<DragonError>([&]() { runCode("import \"std/bytes\" as b\nb.zeros(-1)\n"); },
+                               "bytes.zeros rejects negative");
+
+    // std/encoding
+    run3Way(R"DRN(
+import "std/encoding" as enc
+import "std/bytes" as b
+let data = b.from_list([0, 1, 255, 65])
+let b64 = enc.base64_encode(data)
+let hx = enc.hex_encode(data)
+let ue = enc.url_encode("a b+c%10")
+say b64
+say b.equals(data, enc.base64_decode(b64))
+say hx
+say b.equals(data, enc.hex_decode(hx))
+say ue
+say enc.url_decode(ue)
+)DRN",
+            "AAH/QQ==\ntrue\n0001ff41\ntrue\na%20b%2Bc%2510\na b+c%10\n");
+    requireThrows<DragonError>([&]() { runCode("import \"std/encoding\" as enc\nenc.base64_decode(\"abc\")\n"); },
+                               "base64_decode rejects invalid length");
+    requireThrows<DragonError>([&]() { runCode("import \"std/encoding\" as enc\nenc.base64_decode(\"ab=c\")\n"); },
+                               "base64_decode rejects invalid padding");
+    requireThrows<DragonError>([&]() { runCode("import \"std/encoding\" as enc\nenc.hex_decode(\"abc\")\n"); },
+                               "hex_decode rejects odd length");
+    requireThrows<DragonError>([&]() { runCode("import \"std/encoding\" as enc\nenc.hex_decode(\"zz\")\n"); },
+                               "hex_decode rejects invalid hex");
+    requireThrows<DragonError>([&]() { runCode("import \"std/encoding\" as enc\nenc.url_decode(\"%ZZ\")\n"); },
+                               "url_decode rejects invalid percent");
+
+    // std/csv
+    run3Way(R"DRN(
+import "std/csv" as csv
+let text = "name,note\n\"Alice, A.\",\"line1\n\"\"quoted\"\"\"\nBob,\n"
+let rows = csv.parse(text)
+let recs = csv.parse_with_headers(text)
+say len(rows)
+say recs[0]["name"]
+say recs[0]["note"]
+say recs[1]["note"]
+say csv.stringify([["a,b", "c\"d"], ["1", "2"]])
+)DRN",
+            "3\nAlice, A.\nline1\n\"quoted\"\n\n\"a,b\",\"c\"\"d\"\n1,2\n");
+    requireThrows<DragonError>([&]() { runCode("import \"std/csv\" as csv\ncsv.parse(\"\\\"unclosed\")\n"); },
+                               "csv.parse rejects unclosed quote");
+
+    // std/regex (Thompson NFA: bounded & linear-time)
+    run3Way(R"DRN(
+import "std/regex" as re
+say re.is_match("^a+b$", "aaab")
+say re.is_match("(a+)+b", "aaaaaaaaaaaaaaaaaaaaaac")
+let m = re.find("\\d+", "id=42, next=99")
+say m["match"]
+say m["start"]
+let all = re.find_all("\\w+", "one two three", 2)
+say len(all)
+say all[1]
+say re.replace("\\d+", "a1b22c", "X")
+say len(re.split(",\\s*", "a, b, c"))
+)DRN",
+            "true\nfalse\n42\n3\n2\ntwo\naXbXc\n3\n");
+    requireThrows<DragonError>([&]() { runCode("import \"std/regex\" as re\nre.is_match(\"[abc\", \"a\")\n"); },
+                               "regex rejects unclosed char class");
+
+    // std/statistics
+    run3Way(R"DRN(
+import "std/statistics" as st
+let xs = [2, 4, 4, 4, 5, 5, 7, 9]
+say st.count(xs)
+say st.sum(xs)
+say st.mean(xs)
+say st.median(xs)
+say st.min(xs)
+say st.max(xs)
+say st.variance(xs)
+say st.stddev(xs)
+say st.sample_variance([1, 2, 3])
+say st.sample_stddev([1, 2, 3])
+say st.percentile([10, 20, 30, 40], 50)
+)DRN",
+            "8\n40\n5\n4.5\n2\n9\n4\n2\n1\n1\n25\n");
+    requireThrows<DragonError>([&]() { runCode("import \"std/statistics\" as st\nst.mean([])\n"); },
+                               "statistics.mean rejects empty list");
+    requireThrows<DragonError>([&]() { runCode("import \"std/statistics\" as st\nst.sample_variance([1])\n"); },
+                               "statistics.sample_variance requires >= 2");
+    requireThrows<DragonError>([&]() { runCode("import \"std/statistics\" as st\nst.percentile([1, 2], 101)\n"); },
+                               "statistics.percentile rejects >100");
+
+    // Existing module improvements & defect fixes
+    run3Way(R"DRN(
+import "std/strings" as s
+import "std/collections" as col
+import "std/math" as m
+say s.repeat("ab", 3)
+say s.pad_left("7", 3, "0")
+say s.pad_right("hi", 4, ".")
+say len(s.split_lines("a\r\nb\nc"))
+say m.gcd(48, 18)
+say m.lcm(12, 18)
+say m.round(2.6)
+say col.unique([1, 2, 1, 3, 2])
+let freq = col.frequencies(["a", "b", "a"])
+say freq["a"]
+let sorted = col.sort_by(["bb", "a", "ccc"], fn(x) { return len(x) })
+say sorted
+let grp = col.group_by([1, 2, 3, 4], fn(x) { return x % 2 })
+say len(grp[0])
+)DRN",
+            "ababab\n007\nhi..\n3\n6\n36\n3\n[1, 2, 3]\n2\n[\"a\", \"bb\", \"ccc\"]\n2\n");
+    requireThrows<DragonError>([&]() {
+        runCode("import \"std/json\" as j\nlet a = []\npush(a, a)\nj.stringify(a)\n");
+    }, "json.stringify rejects cyclic list");
+    requireThrows<DragonError>([&]() {
+        runCode("import \"std/json\" as j\nlet m = {}\nm[\"self\"] = m\nj.stringify(m)\n");
+    }, "json.stringify rejects cyclic map");
+    requireThrows<DragonError>([&]() {
+        runCode("import \"std/math\" as m\nm.round(0.0 / 0.0)\n");
+    }, "math.round rejects NaN");
+}
+
 } // namespace
 
 int main() {

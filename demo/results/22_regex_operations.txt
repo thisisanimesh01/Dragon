@@ -1,0 +1,34 @@
+Test Case: 22_regex_operations.drn
+Status: PASS
+Expected Exit Code: 0
+Engine Parity: MATCH
+
+=== Tree-Walk Engine (--engine=tree) ===
+Exit Code: 0
+Output:
+match_anchor=true
+no_backtrack_hang=false
+first_num=8080@5-9
+words_2=["alpha", "beta"]
+masked=id=#, pin=#
+parts=["red", "green", "blue"]
+
+=== Bytecode VM Engine (--engine=vm -O0) ===
+Exit Code: 0
+Output:
+match_anchor=true
+no_backtrack_hang=false
+first_num=8080@5-9
+words_2=["alpha", "beta"]
+masked=id=#, pin=#
+parts=["red", "green", "blue"]
+
+=== Bytecode VM Engine (--engine=vm -O1) ===
+Exit Code: 0
+Output:
+match_anchor=true
+no_backtrack_hang=false
+first_num=8080@5-9
+words_2=["alpha", "beta"]
+masked=id=#, pin=#
+parts=["red", "green", "blue"]

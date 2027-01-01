@@ -44,3 +44,49 @@ All built-in functions are registered in the global environment at interpreter s
 | `trim` | `trim(s)` | Strips leading and trailing whitespace. | Runtime error if `s` is not a `string`. |
 | `split` | `split(s, sep)` | Splits `s` by non-empty `sep` into a `list` of strings. | Runtime error if `sep` is empty or args are not strings. |
 | `join` | `join(list, sep)` | Joins elements of `list` (via `toString()`) with `sep`. | Runtime error if args are not `(list, string)`. |
+
+## Standard Library Modules (15 Modules)
+
+Import any standard library module using `import "std/<name>" as <alias>`.
+
+### Existing Modules & Phase 5 M1 Additions
+- **`std/math`**: `PI`, `E`, `abs`, `min`, `max`, `sqrt`, `pow`, `floor`, `ceil`, `round` (now validates finite numbers and `int64_t` range), `sin`, `cos`, `tan`, `log`, `clamp`, `exp(x)`, `gcd(a, b)`, `lcm(a, b)` (with overflow checks).
+- **`std/strings`**: `len`, `utf8_len`, `utf8_at`, `utf8_slice`, `chars`, `upper`, `lower`, `trim`, `split`, `join`, `starts_with`, `ends_with`, `contains`, `replace`, `find`, `repeat(s, count)`, `pad_left(s, width[, fill])`, `pad_right(s, width[, fill])`, `split_lines(s)` (bounded to 16 MiB output).
+- **`std/collections`**: `len`, `push`, `pop`, `slice`, `range`, `keys`, `values`, `has`, `del`, `reverse`, `sort` (now guaranteed `std::stable_sort`), `map`, `filter`, `reduce`, `sort_by(list, key_fn)`, `unique(list)`, `group_by(list, key_fn)`, `frequencies(list)`.
+- **`std/json`**: `parse(s)`, `stringify(v)` (now detects cyclic lists/maps and rejects them with a runtime error).
+- **`std/path`**, **`std/fs`**, **`std/datetime`**, **`std/random`**, **`std/testing`**, **`std/io`**: Existing path, sandboxed filesystem, datetime, PRNG, assertion, and I/O modules.
+
+### `std/bytes` (Binary Data as Bounded `list<int>` in `0..255`)
+- `from_utf8(s) -> list<int>`: Validates UTF-8 and returns byte list (max 16 MiB).
+- `to_utf8(bytes) -> string`: Validates UTF-8 byte sequence and decodes to string.
+- `from_list(list) -> list<int>`: Validates every element is an `int` in `0..255`.
+- `zeros(n) -> list<int>`: Allocates `n` zero bytes (`0 <= n <= 16 MiB`).
+- `len(bytes) -> int`, `slice(bytes, start, end) -> list<int>`, `concat(a, b) -> list<int>`, `equals(a, b) -> bool`, `compare(a, b) -> int` (`-1`/`0`/`1`).
+- `from_int(value, width, endian) -> list<int>`: Encodes `int` into `1..8` bytes (`"big"` or `"little"` endian).
+- `to_int(bytes, endian[, is_signed]) -> int`: Decodes `1..8` bytes into `int64_t` (rejects `INT64` overflow).
+
+### `std/encoding`
+- `base64_encode(bytes) -> string`, `base64_decode(s) -> list<int>`: RFC 4648 Base64 with strict length, alphabet, and padding validation. Preserves embedded zero bytes.
+- `hex_encode(bytes) -> string`, `hex_decode(s) -> list<int>`: Lowercase hexadecimal encoding and strict even-length decoding.
+- `url_encode(s) -> string`, `url_decode(s) -> string`: RFC 3986 percent encoding/decoding (strict `%XX` validation).
+
+### `std/csv` (Bounded RFC 4180 Parser & Serializer)
+- `parse(text[, delimiter]) -> list<list<string>>`: Parses CSV with quoted fields, `""` escapes, embedded newlines, empty fields, and Unicode. Bounds: max 16 MiB input, 100,000 rows, 1,000 columns.
+- `parse_with_headers(text[, delimiter]) -> list<map<string, string>>`: Uses first row as header keys.
+- `stringify(rows[, delimiter]) -> string`: Serializes list of rows with RFC 4180 quoting.
+
+### `std/regex` (Bounded Linear-Time Thompson NFA)
+- `is_match(pattern, text) -> bool`
+- `find(pattern, text) -> map | null` (`{"match", "start", "end"}`)
+- `find_all(pattern, text[, max_matches]) -> list<string>` (default/cap 10,000 matches)
+- `replace(pattern, text, replacement) -> string`
+- `split(pattern, text[, max_splits]) -> list<string>`
+- **Supported Dialect**: Literals, `.`, `^`, `$`, character classes `[abc]`, `[a-z]`, `[^...]`, escapes (`\d`, `\D`, `\w`, `\W`, `\s`, `\S`, `\\`, `\.`, etc.), grouping `(...)`, alternation `|`, quantifiers `*`, `+`, `?`. Executed via Thompson NFA (no backtracking, linear-time $O(N \cdot M)$ worst case).
+- **Limitations**: No backreferences, lookarounds, or bounded `{m,n}` repetition; max pattern length 4,096 chars, max 4,096 NFA states, max 1 MiB input text.
+
+### `std/statistics` (Numerically Stable Welford & Linear Interpolation)
+- `count(xs) -> int`, `sum(xs) -> float`, `mean(xs) -> float`, `median(xs) -> float`, `min(xs) -> float`, `max(xs) -> float`
+- `variance(xs) -> float` (population, `N >= 1`), `sample_variance(xs) -> float` (`N >= 2`)
+- `stddev(xs) -> float` (population, `N >= 1`), `sample_stddev(xs) -> float` (`N >= 2`)
+- `percentile(xs, p) -> float`: `0 <= p <= 100` using linear interpolation between sorted order statistics.
+- **Errors**: Rejects empty lists, non-numeric elements, `NaN`, and `Inf` (`sum`/`mean`/etc. validate finiteness).

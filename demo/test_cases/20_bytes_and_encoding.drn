@@ -1,0 +1,24 @@
+import "std/bytes" as bytes
+import "std/encoding" as enc
+
+let text = "Dragon v0.3 data!"
+let raw = bytes.from_utf8(text)
+say "utf8_len=" + str(bytes.len(raw))
+say "roundtrip=" + bytes.to_utf8(raw)
+
+let zero_padded = bytes.concat(raw, bytes.zeros(2))
+say "with_zeros_len=" + str(bytes.len(zero_padded))
+
+let b64 = enc.base64_encode(zero_padded)
+let hx = enc.hex_encode(bytes.slice(raw, 0, 6))
+say "base64=" + b64
+say "hex_prefix=" + hx
+say "b64_ok=" + str(bytes.equals(zero_padded, enc.base64_decode(b64)))
+say "hex_ok=" + str(bytes.equals(bytes.slice(raw, 0, 6), enc.hex_decode(hx)))
+
+let u = enc.url_encode("hello world?x=1&y=a+b")
+say "url=" + u
+say "url_ok=" + str(enc.url_decode(u) == "hello world?x=1&y=a+b")
+
+let num_bytes = bytes.from_int(4660, 2, "big")
+say "int_big=" + str(bytes.to_int(num_bytes, "big", false))

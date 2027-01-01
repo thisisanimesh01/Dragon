@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased (Phase 5 M1)
+- **New Standard Library Modules (15 total)**: Added `std/bytes`, `std/encoding` (Base64, Hex, URL), `std/csv` (bounded RFC 4180 parser & serializer), `std/regex` (bounded linear-time Thompson NFA), and `std/statistics` (Welford variance/stddev & linear-interpolation percentiles) in `src/stdlib_data.h/cpp`.
+- **Existing Module Improvements & Fixes**: Added `std/strings` (`repeat`, `pad_left`, `pad_right`, `split_lines`), `std/collections` (`sort_by`, `unique`, `group_by`, `frequencies`, and `std::stable_sort` in `sort()`), and `std/math` (`exp`, `gcd`, `lcm`). Fixed `std/json::stringify` to reject cyclic lists/maps and `std/math::round` to reject non-finite or out-of-range floats.
+- **Verification**: Added `phase5_m1_data_stdlib_and_improvements` unit/3-way parity tests, expanded `fuzz_smoke` to 25,500 deterministic iterations, and added demos `20`–`24`.
+
 ## v0.3.0 (2027-01-01)
 - **Release Scope**: Promoted Phase 4 compiler and VM performance optimizations (candidate `c617a25`). Defaults remain `--engine=tree` and `-O0`; `--engine=vm`, `-O1`, Tracing GC, local-only Package Manager, and LSP/VS Code extension retain their documented experimental/scoped labels.
 - **Bytecode Compiler Optimization (M1)**: Added `-O0`/`-O1` optimization pipeline (`src/optimizer.h/cpp`), pure literal constant folding, conservative `const` propagation, constant-condition simplification, DCE, peephole/stack-op cleanup, jump threading, bitwise-exact constant-pool deduplication, and `--opt-stats` (PR #21).
