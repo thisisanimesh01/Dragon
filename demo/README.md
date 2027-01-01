@@ -40,6 +40,9 @@ DRAGON_BIN=./build-debug/dragon ./demo/run.sh
 | [`test_cases/05_runtime_error_diagnostic.drn`](test_cases/05_runtime_error_diagnostic.drn) | [`results/05_runtime_error_diagnostic.txt`](results/05_runtime_error_diagnostic.txt) | Intentional uncaught runtime error (division by zero) demonstrating error diagnostics and expected exit code `5`. |
 | [`test_cases/06_runtime_stabilization.drn`](test_cases/06_runtime_stabilization.drn) | [`results/06_runtime_stabilization.txt`](results/06_runtime_stabilization.txt) | Runtime stabilization checks: logical `&&`/`\|\|` bool normalization and re-entrant `std/collections` exception unwinding. |
 | [`test_cases/07_module_system.drn`](test_cases/07_module_system.drn) | [`results/07_module_system.txt`](results/07_module_system.txt) | VM-native local module execution, nested imports, module-local state isolation, cross-module default parameters, and closures (using supporting modules in `test_cases/fixtures/`). |
+| [`test_cases/08_numeric_boundaries.drn`](test_cases/08_numeric_boundaries.drn) | [`results/08_numeric_boundaries.txt`](results/08_numeric_boundaries.txt) | Exact `int64_t`/`float` comparison, `NaN` ordering, `int64` overflow catching, `floor`/`ceil`/`abs`. |
+| [`test_cases/09_gc_and_container_stress.drn`](test_cases/09_gc_and_container_stress.drn) | [`results/09_gc_and_container_stress.txt`](results/09_gc_and_container_stress.txt) | Allocation-heavy closure/container stress and cyclic container rejection. |
+| [`test_cases/10_stdlib_validation.drn`](test_cases/10_stdlib_validation.drn) | [`results/10_stdlib_validation.txt`](results/10_stdlib_validation.txt) | Standard library validation across `std/math`, `std/strings`, `std/collections`, `std/json`, `std/path`, `std/random`, `std/testing`, and `std/io`. |
 
 ## Maintenance Rules
 

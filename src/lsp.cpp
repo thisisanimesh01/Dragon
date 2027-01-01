@@ -228,8 +228,16 @@ int DragonLspServer::run(std::istream& in, std::ostream& out) {
         if (headerLine.empty()) continue;
 
         size_t contentLength = 0;
+        constexpr size_t kMaxLspMessageBytes = 16ULL * 1024ULL * 1024ULL;
         if (headerLine.rfind("Content-Length:", 0) == 0) {
-            contentLength = static_cast<size_t>(std::stoul(headerLine.substr(15)));
+            try {
+                unsigned long parsed = std::stoul(headerLine.substr(15));
+                if (parsed <= kMaxLspMessageBytes) {
+                    contentLength = static_cast<size_t>(parsed);
+                }
+            } catch (...) {
+                contentLength = 0;
+            }
         }
         // Read remaining headers until blank line
         while (std::getline(in, headerLine)) {

@@ -1,0 +1,26 @@
+Test Case: 08_numeric_boundaries.drn
+Status: PASS
+Expected Exit Code: 0
+Engine Parity: MATCH
+
+=== Tree-Walk Engine (--engine=tree) ===
+Exit Code: 0
+Output:
+exact int64 > double: true
+int == float: true
+NaN == NaN: false
+NaN != NaN: true
+NaN < 1: false
+overflow caught: runtime - Integer addition overflow
+floor/ceil/abs: 3, 4, 42
+
+=== Bytecode VM Engine (--engine=vm) ===
+Exit Code: 0
+Output:
+exact int64 > double: true
+int == float: true
+NaN == NaN: false
+NaN != NaN: true
+NaN < 1: false
+overflow caught: runtime - Integer addition overflow
+floor/ceil/abs: 3, 4, 42

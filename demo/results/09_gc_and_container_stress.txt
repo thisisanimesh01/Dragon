@@ -1,0 +1,16 @@
+Test Case: 09_gc_and_container_stress.drn
+Status: PASS
+Expected Exit Code: 0
+Engine Parity: MATCH
+
+=== Tree-Walk Engine (--engine=tree) ===
+Exit Code: 0
+Output:
+accumulated: 1494
+cycle rejected: Cyclic list reference is not allowed in push()
+
+=== Bytecode VM Engine (--engine=vm) ===
+Exit Code: 0
+Output:
+accumulated: 1494
+cycle rejected: Cyclic list reference is not allowed in push()

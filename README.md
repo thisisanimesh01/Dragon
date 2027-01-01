@@ -4,12 +4,13 @@ Dragon (`.drn`) is a dynamically typed, lexically scoped, general-purpose progra
 
 ## Version and Maturity Status
 
-- **Version**: `v0.2.0-rc1` (Release Candidate)
+- **Version**: `v0.2.0-rc1` (Release Candidate — Phase 3 M3 verified; ready for `v0.2.0` stable release gate)
 - **Default Engine**: Tree-walk reference interpreter (`--engine=tree`)
-- **Bytecode VM**: Stack-based VM (`--engine=vm`, passing differential parity & bytecode verification suites)
+- **Bytecode VM**: Stack-based VM (`--engine=vm`, native local `.drn` module execution, passing differential parity, fuzz, & sanitizer suites)
+- **Supported Platforms**: macOS (ARM64/Clang), Linux (x86_64 GCC/Clang, ASan+UBSan+LSan), Windows (MSVC Release)
 - **Subsystems**:
-  - **STABLE**: Lexer, Parser, AST, Semantic Analyzer, Tree-Walk Interpreter, Runtime Safety Limits, Standard Library Modules, CLI/REPL, CMake/CTest/Sanitizers
-  - **PARTIAL / EXPERIMENTAL**: Bytecode VM (default remains `tree`), Tracing GC (`GcHeap`), Package Manager (local path dependencies & lockfiles; no remote registry), LSP & VS Code extension (stdio JSON-RPC client, formatting provider, VSIX packaged in CI; manual IDE host run not performed)
+  - **STABLE**: Lexer, Parser, AST, Semantic Analyzer, Tree-Walk Interpreter, Runtime Safety Limits, Standard Library Modules, CLI/REPL, CMake/CTest/Sanitizers, Formatter (`dragon fmt`), Linter (`dragon lint`)
+  - **EXPERIMENTAL / SCOPED**: Bytecode VM (`--engine=vm`, default remains `tree`; precompiled `.drnc` disk module loading is deferred), Tracing GC (`GcHeap`), Package Manager (local path dependencies & lockfiles; no remote registry), LSP & VS Code extension (stdio JSON-RPC client, VSIX packaged in CI; manual IDE host run not performed)
 
 ## Quick Start
 

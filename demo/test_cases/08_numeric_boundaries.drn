@@ -1,0 +1,20 @@
+// Demo 08: Numeric boundaries, exact int64/float comparison, NaN, and overflow handling
+let big = 9007199254740993
+let big_f = 9007199254740992.0
+say "exact int64 > double: ${big > big_f}"
+say "int == float: ${42 == 42.0}"
+
+let inf = pow(10.0, 308.0) * 10.0
+let nan = inf - inf
+say "NaN == NaN: ${nan == nan}"
+say "NaN != NaN: ${nan != nan}"
+say "NaN < 1: ${nan < 1}"
+
+try {
+    let x = 9223372036854775807 + 1
+    say x
+} catch e {
+    say "overflow caught: ${e["type"]} - ${e["message"]}"
+}
+
+say "floor/ceil/abs: ${floor(3.9)}, ${ceil(3.1)}, ${abs(-42)}"

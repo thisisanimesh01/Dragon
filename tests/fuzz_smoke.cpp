@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <iostream>
 #include <random>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -42,13 +43,25 @@ int main() {
     std::mt19937_64 rng(0xD2A60DF002ULL);
     const std::string alphabet = "abcdefghijklmnopqrstuvwxyz0123456789 \n\t\"{}[](),.:;+-*/%=<>!&|#${}\\";
 
-    // 1. Fuzz Lexer + Parser + SemanticAnalyzer with 1,500 random/mutated inputs
-    for (int iter = 0; iter < 1500; ++iter) {
-        size_t len = rng() % 128;
+    // 1. Fuzz Lexer + Parser + SemanticAnalyzer with 3,000 random/mutated/UTF-8/nested inputs
+    for (int iter = 0; iter < 3000; ++iter) {
         std::string s;
-        s.reserve(len);
-        for (size_t i = 0; i < len; ++i) {
-            s.push_back(alphabet[rng() % alphabet.size()]);
+        if (iter % 10 == 0) {
+            // Deeply nested parentheses/blocks to exercise parser depth guards
+            size_t depth = 1 + (rng() % 96);
+            s = std::string(depth, '(') + "1" + std::string(depth, ')');
+        } else if (iter % 10 == 1) {
+            // Invalid UTF-8 byte sequences
+            s = "let x = \"";
+            s.push_back(static_cast<char>(0xFF));
+            s.push_back(static_cast<char>(0x80));
+            s += "\"";
+        } else {
+            size_t len = rng() % 128;
+            s.reserve(len);
+            for (size_t i = 0; i < len; ++i) {
+                s.push_back(alphabet[rng() % alphabet.size()]);
+            }
         }
         try {
             auto tokens = tokenize(s, "<fuzz>");
@@ -71,7 +84,7 @@ int main() {
     BytecodeModule seedMod = compiler.compile(seedProg, "<seed.drn>");
     std::vector<uint8_t> seedBytes = serializeBytecode(seedMod);
 
-    for (int iter = 0; iter < 1000; ++iter) {
+    for (int iter = 0; iter < 2500; ++iter) {
         std::vector<uint8_t> mutated = seedBytes;
         if (mutated.size() > 16) {
             int mutations = 1 + static_cast<int>(rng() % 4);
@@ -100,7 +113,7 @@ int main() {
     SourceSpan sp{"<fuzz_json>", 1, 1, 0, 0};
     auto jsonMod = createStdlibModule(interp, "std/json", sp);
     auto parseFn = jsonMod->exports.at("parse").asCallable();
-    for (int iter = 0; iter < 500; ++iter) {
+    for (int iter = 0; iter < 1500; ++iter) {
         size_t len = rng() % 96;
         std::string s;
         for (size_t i = 0; i < len; ++i) {
@@ -120,7 +133,7 @@ int main() {
     BytecodeModule modSeed = compiler.compile(modSeedProg, "<mod_seed.drn>");
     std::vector<uint8_t> modSeedBytes = serializeBytecode(modSeed);
 
-    for (int iter = 0; iter < 500; ++iter) {
+    for (int iter = 0; iter < 1500; ++iter) {
         std::vector<uint8_t> mutated = modSeedBytes;
         if (mutated.size() > 16) {
             int mutations = 1 + static_cast<int>(rng() % 4);
@@ -141,6 +154,56 @@ int main() {
         }
     }
 
-    std::cout << "Dragon fuzz smoke suite passed (3,500 deterministic seed iterations, 0 crashes).\n";
+    // 5. Differential Tree-Walk vs VM fuzzing on generated valid Dragon programs (2,000 iterations)
+    const char* ops[] = {"+", "-", "*", "/", "%", "<", "<=", ">", ">=", "==", "!="};
+    for (int iter = 0; iter < 2000; ++iter) {
+        int64_t a = static_cast<int64_t>((rng() % 201)) - 100;
+        int64_t b = static_cast<int64_t>((rng() % 21)) - 10;
+        const char* op = ops[rng() % 11];
+        std::string src =
+            "def f(x, y = " + std::to_string(b) + ") {\n"
+            "    try { return x " + std::string(op) + " y } catch e { return e[\"type\"] }\n"
+            "}\n"
+            "let xs = [1, 2, 3, 4]\n"
+            "let cl = fn(z) => f(z)\n"
+            "say cl(" + std::to_string(a) + ")\n"
+            "say xs[" + std::to_string(rng() % 5) + ":" + std::to_string(rng() % 5) + "]\n"
+            "say ((" + std::to_string(a) + " != 0) && (" + std::to_string(b) + " != 0))\n";
+
+        auto runBoth = [&](bool useVm, bool& threw) -> std::string {
+            threw = false;
+            RuntimeConfig cfg;
+            cfg.maxSteps = 5000;
+            cfg.maxCallDepth = 32;
+            std::ostringstream oss;
+            auto* oldBuf = std::cout.rdbuf(oss.rdbuf());
+            try {
+                auto prog = parse(tokenize(src, "<diff_fuzz.drn>"));
+                SemanticAnalyzer sem;
+                sem.analyze(prog);
+                if (useVm) {
+                    BytecodeCompiler comp;
+                    DragonVM vm(cfg);
+                    vm.execute(comp.compile(prog, "<diff_fuzz.drn>"));
+                } else {
+                    Interpreter interp(cfg);
+                    interp.execute(prog);
+                }
+            } catch (const DragonError&) {
+                threw = true;
+            }
+            std::cout.rdbuf(oldBuf);
+            return oss.str();
+        };
+        bool treeThrew = false, vmThrew = false;
+        std::string treeOut = runBoth(false, treeThrew);
+        std::string vmOut = runBoth(true, vmThrew);
+        if (treeThrew != vmThrew || (!treeThrew && treeOut != vmOut)) {
+            std::cerr << "Differential fuzz mismatch on seed iter " << iter << "\n" << src << "\n";
+            return 1;
+        }
+    }
+
+    std::cout << "Dragon fuzz smoke suite passed (10,500 deterministic seed iterations, 0 crashes).\n";
     return 0;
 }

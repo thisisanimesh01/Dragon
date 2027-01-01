@@ -1371,6 +1371,237 @@ TEST_CASE(phase3_m2_vm_module_system_hardening) {
     fs::remove(outsideFile);
 }
 
+TEST_CASE(phase3_m3_ast_lsp_and_tooling_coverage) {
+    // 1. AST dump coverage across all statement and expression node types
+    {
+        const std::string fullAstSrc =
+            "import \"std/math\" as m\n"
+            "export const PI_COPY = m.PI\n"
+            "let x = (1 + 2) * -3\n"
+            "let flag = !false && (true || false)\n"
+            "let arr = [1, 2, 3, 4]\n"
+            "let sl1 = arr[1:3]\n"
+            "let sl2 = arr[:2]\n"
+            "let mp = {\"a\": 1, 2: true}\n"
+            "let idx = mp[\"a\"]\n"
+            "let interp = \"val=${x}\"\n"
+            "x += 1\n"
+            "if x > 0 { say x } else { say 0 }\n"
+            "while false { break }\n"
+            "for i in arr { if i == 2 { continue } }\n"
+            "def f(a, ...rest) { return a }\n"
+            "let lam = fn(z) => z + 1\n"
+            "struct Box { v\n def get() { return this.v } }\n"
+            "let b = Box(5)\n"
+            "say b.get()\n"
+            "try { throw \"e\" } catch err { say err } finally { say \"fin\" }\n";
+        Program prog = parse(tokenize(fullAstSrc, "<ast_full.drn>"));
+        std::string dumped = dumpAst(prog);
+        require(dumped.find("ImportStmt") != std::string::npos, "dumpAst ImportStmt");
+        require(dumped.find("ExportStmt") != std::string::npos, "dumpAst ExportStmt");
+        require(dumped.find("ConstStmt") != std::string::npos, "dumpAst ConstStmt");
+        require(dumped.find("StructStmt") != std::string::npos, "dumpAst StructStmt");
+        require(dumped.find("TryStmt") != std::string::npos, "dumpAst TryStmt");
+        require(dumped.find("InterpString") != std::string::npos, "dumpAst InterpString");
+        require(dumped.find("Slice") != std::string::npos, "dumpAst Slice");
+        require(dumped.find("Map") != std::string::npos, "dumpAst Map");
+        require(dumped.find("FnExpr") != std::string::npos, "dumpAst FnExpr");
+        require(dumped.find("This") != std::string::npos, "dumpAst This");
+    }
+
+    // 2. LSP server protocol, diagnostics, symbols, and malformed Content-Length resilience
+    {
+        auto frameMsg = [](const std::string& body) {
+            return "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+        };
+        std::string streamInput =
+            "Content-Length: invalid_number\r\n\r\n"
+            "Content-Length: 999999999\r\n\r\n" +
+            frameMsg("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}") +
+            frameMsg("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"uri\":\"file:///a.drn\",\"text\":\"def foo() { return 1 }\\nstruct Bar { x }\\nlet z = 2\"}}") +
+            frameMsg("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/documentSymbol\",\"params\":{\"uri\":\"file:///a.drn\"}}") +
+            frameMsg("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"textDocument/completion\"}") +
+            frameMsg("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"textDocument/hover\"}") +
+            frameMsg("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"textDocument/definition\"}") +
+            frameMsg("{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"unknown/method\"}") +
+            frameMsg("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didChange\",\"params\":{\"uri\":\"file:///a.drn\",\"text\":\"let bad = \"}}") +
+            frameMsg("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didClose\",\"params\":{\"uri\":\"file:///a.drn\"}}") +
+            frameMsg("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"shutdown\"}") +
+            frameMsg("{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}");
+
+        std::istringstream in(streamInput);
+        std::ostringstream out;
+        DragonLspServer srv;
+        int rc = srv.run(in, out);
+        require(rc == 0, "LSP clean shutdown exit code 0");
+        std::string outStr = out.str();
+        require(outStr.find("documentSymbolProvider") != std::string::npos, "LSP initialize capabilities");
+        require(outStr.find("\"name\":\"foo\"") != std::string::npos, "LSP documentSymbol foo");
+        require(outStr.find("\"name\":\"Bar\"") != std::string::npos, "LSP documentSymbol Bar");
+        require(outStr.find("Dragon Language Symbol") != std::string::npos, "LSP hover");
+        require(outStr.find("publishDiagnostics") != std::string::npos, "LSP diagnostics");
+
+        // Exit without shutdown must return 1
+        std::istringstream in2(frameMsg("{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}"));
+        std::ostringstream out2;
+        DragonLspServer srv2;
+        require(srv2.run(in2, out2) == 1, "LSP exit without shutdown returns 1");
+    }
+
+    // 3. Builtins success & error boundary coverage
+    {
+        const std::string code =
+            "say len(\"abc\")\n"
+            "say len([1, 2])\n"
+            "say type(null)\n"
+            "say int(\"42\")\n"
+            "say int(3.9)\n"
+            "say int(true)\n"
+            "say float(\"2.5\")\n"
+            "say float(false)\n"
+            "say bool(\"\")\n"
+            "say abs(-7)\n"
+            "say abs(-2.5)\n"
+            "say min(3, 9)\n"
+            "say max([4, 1, 8])\n"
+            "say sqrt(16)\n"
+            "say pow(2, 5)\n"
+            "say floor(3.7)\n"
+            "say ceil(3.2)\n"
+            "let xs = [1, 2]\n"
+            "push(xs, 3)\n"
+            "say pop(xs)\n"
+            "say slice(xs, 0, 1)\n"
+            "say range(5, 0, -2)\n"
+            "say upper(\"Abc\")\n"
+            "say lower(\"Abc\")\n"
+            "say trim(\"  hi  \")\n"
+            "say split(\"a,b,c\", \",\")\n"
+            "say join([\"x\", \"y\"], \"-\")\n"
+            "let m = {\"k\": 1}\n"
+            "say keys(m)\n"
+            "say values(m)\n"
+            "say (\"k\" in m)\n"
+            "say utf8_len(\"hi\")\n"
+            "say utf8_at(\"hi\", 1)\n"
+            "say utf8_slice(\"hello\", 1, 4)\n"
+            "say chars(\"ab\")\n";
+        std::string treeOut = runCode(code);
+        std::string vmOut = runVmCode(code);
+        require(vmOut == treeOut, "builtins parity:\n" + treeOut + "\nvs\n" + vmOut);
+
+        // Builtin error paths
+        requireThrows<DragonError>([&]() { runCode("len(123)"); }, "len(int)");
+        requireThrows<DragonError>([&]() { runCode("int(\"abc\")"); }, "int(invalid)");
+        requireThrows<DragonError>([&]() { runCode("float(\"abc\")"); }, "float(invalid)");
+        requireThrows<DragonError>([&]() { runCode("sqrt(-1)"); }, "sqrt(-1)");
+        requireThrows<DragonError>([&]() { runCode("pop([])"); }, "pop([])");
+        requireThrows<DragonError>([&]() { runCode("range(0, 5, 0)"); }, "range step 0");
+        requireThrows<DragonError>([&]() { runCode("split(\"a\", \"\")"); }, "split empty sep");
+        requireThrows<DragonError>([&]() { runCode("utf8_at(\"a\", 5)"); }, "utf8_at oob");
+        requireThrows<DragonError>([&]() { runCode("floor(1.0 / 0.0)"); }, "floor inf");
+    }
+
+    // 4. Stdlib modules comprehensive success & error paths (including std/fs sandbox & std/io)
+    {
+        namespace fs = std::filesystem;
+        fs::path tmpDir = fs::temp_directory_path() / "dragon_stdlib_m3_test";
+        fs::remove_all(tmpDir);
+        fs::create_directories(tmpDir);
+        std::string mainFile = (tmpDir / "std_test.drn").string();
+        std::string dataFile = (tmpDir / "note.txt").string();
+        std::string outsideFile = (fs::temp_directory_path() / "dragon_outside_m3.txt").string();
+
+        const std::string code =
+            "import \"std/math\" as m\n"
+            "import \"std/strings\" as s\n"
+            "import \"std/collections\" as c\n"
+            "import \"std/json\" as j\n"
+            "import \"std/path\" as p\n"
+            "import \"std/fs\" as fs\n"
+            "import \"std/datetime\" as dt\n"
+            "import \"std/random\" as rng\n"
+            "import \"std/testing\" as t\n"
+            "import \"std/io\" as io\n"
+            "say m.round(2.6)\n"
+            "say m.sin(0.0)\n"
+            "say m.cos(0.0)\n"
+            "say m.tan(0.0)\n"
+            "say m.log(1.0)\n"
+            "say m.clamp(15, 0, 10)\n"
+            "say s.starts_with(\"dragon\", \"dra\")\n"
+            "say s.ends_with(\"dragon\", \"gon\")\n"
+            "say s.find(\"dragon\", \"ag\")\n"
+            "say s.replace(\"a_b_a\", \"a\", \"x\")\n"
+            "say c.reverse([1, 2, 3])\n"
+            "say c.sort([3, 1, 2])\n"
+            "say p.join(\"a\", \"b.drn\")\n"
+            "say p.dirname(\"/a/b/c.drn\")\n"
+            "say p.ext(\"c.drn\")\n"
+            "fs.write_text(\"" + dataFile + "\", \"hello_m3\")\n"
+            "say fs.exists(\"" + dataFile + "\")\n"
+            "say fs.read_text(\"" + dataFile + "\")\n"
+            "t.assert_true(dt.now_ms() > 0)\n"
+            "t.assert_true(dt.now_sec() > 0)\n"
+            "rng.seed(7)\n"
+            "let rf = rng.rand_float()\n"
+            "t.assert_true(rf >= 0.0 && rf <= 1.0)\n"
+            "io.println(\"io_ok\")\n";
+
+        auto runInSandbox = [&](bool useVm) {
+            Program prog = parse(tokenize(code, mainFile));
+            SemanticAnalyzer sem;
+            sem.analyze(prog);
+            RuntimeConfig cfg;
+            cfg.sandboxRoot = tmpDir.string();
+            std::ostringstream oss;
+            auto* oldBuf = std::cout.rdbuf(oss.rdbuf());
+            try {
+                if (useVm) {
+                    BytecodeCompiler comp;
+                    DragonVM vm(cfg);
+                    vm.execute(comp.compile(prog, mainFile));
+                } else {
+                    Interpreter interp(cfg);
+                    interp.execute(prog);
+                }
+            } catch (...) {
+                std::cout.rdbuf(oldBuf);
+                throw;
+            }
+            std::cout.rdbuf(oldBuf);
+            return oss.str();
+        };
+        std::string treeOut = runInSandbox(false);
+        std::string vmOut = runInSandbox(true);
+        require(vmOut == treeOut, "stdlib parity mismatch");
+
+        // Stdlib error paths
+        requireThrows<DragonError>([&]() { runCode("import \"std/nonexistent\" as x"); }, "unknown stdlib");
+        requireThrows<DragonError>([&]() { runCode("import \"std/random\" as r; r.rand_int(10, 1)"); }, "rand_int min>max");
+        requireThrows<DragonError>([&]() { runCode("import \"std/testing\" as t; t.assert_eq(1, 2)"); }, "assert_eq fail");
+        requireThrows<DragonError>([&]() { runCode("import \"std/testing\" as t; t.assert_true(false)"); }, "assert_true fail");
+        requireThrows<DragonError>([&]() { runCode("import \"std/json\" as j; j.parse(\"{bad\")"); }, "json bad");
+        requireThrows<DragonError>([&]() {
+            Program prog = parse(tokenize("import \"std/fs\" as fs; fs.read_text(\"" + outsideFile + "\")", mainFile));
+            RuntimeConfig cfg;
+            cfg.sandboxRoot = tmpDir.string();
+            Interpreter interp(cfg);
+            interp.execute(prog);
+        }, "std/fs outside sandbox");
+
+        fs::remove_all(tmpDir);
+    }
+
+    // 5. Bytecode serialization & verifier error paths
+    {
+        std::vector<uint8_t> badMagic = {'B', 'A', 'D', '!', 1, 0, 0, 0};
+        requireThrows<DragonError>([&]() { deserializeBytecode(badMagic, "<bad>"); }, "bad drnc magic");
+        std::vector<uint8_t> tooShort = {'D', 'R', 'N', 'C'};
+        requireThrows<DragonError>([&]() { deserializeBytecode(tooShort, "<short>"); }, "truncated drnc");
+    }
+}
+
 } // namespace
 
 int main() {

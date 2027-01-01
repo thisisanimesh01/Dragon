@@ -1,0 +1,27 @@
+// Demo 10: Comprehensive standard library validation
+import "std/math" as m
+import "std/strings" as s
+import "std/collections" as c
+import "std/json" as j
+import "std/path" as p
+import "std/random" as rng
+import "std/testing" as t
+import "std/io" as io
+
+t.assert_eq(m.round(4.6), 5)
+t.assert_eq(m.clamp(15, 0, 10), 10)
+t.assert_true(s.starts_with("dragon", "dra"))
+t.assert_true(s.ends_with("dragon", "gon"))
+t.assert_eq(s.find("dragon", "ag"), 2)
+
+let nums = [5, 1, 4, 2, 3]
+say "sorted: ${c.sort(nums)}"
+say "reversed: ${c.reverse([1, 2, 3])}"
+say "doubled: ${c.map([1, 2, 3], fn(x) => x * 2)}"
+
+let obj = j.parse("{\"ok\":true,\"n\":3}")
+say "json n=${obj["n"]}, path=${p.join("demo", "app.drn")}"
+
+rng.seed(123)
+say "rand_int=${rng.rand_int(1, 10)}"
+io.println("stdlib_validation_ok")
