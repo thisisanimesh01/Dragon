@@ -1055,6 +1055,76 @@ TEST_CASE(phase3_m1_runtime_stabilization_regressions) {
         }
         require(caught, "expected VM division by zero error");
     }
+
+    // 5. Value::toString() across all value kinds and cyclic Map/StructInstance guards
+    {
+        auto m = std::make_shared<MapData>();
+        m->entries[int64_t(1)] = Value(true);
+        m->entries[false] = Value(3.5);
+        m->entries[std::string("k")] = Value("v");
+        m->entries[std::string("n")] = Value();
+        m->entries[std::string("self")] = Value(m);
+        std::string ms = Value(m).toString();
+        require(ms.find("{...}") != std::string::npos, "cyclic map toString guard: " + ms);
+
+        auto st = std::make_shared<StructType>("Node", std::vector<std::string>{"val", "next"},
+                                             std::unordered_map<std::string, CallablePtr>{});
+        auto inst = std::make_shared<StructInstance>();
+        inst->type = st;
+        inst->fields["val"] = Value(int64_t(7));
+        inst->fields["next"] = Value(inst);
+        require(Value(st).toString() == "<struct Node>", "struct type toString");
+        std::string is = Value(inst).toString();
+        require(is.find("Node{...}") != std::string::npos, "cyclic struct toString guard: " + is);
+
+        auto mod = std::make_shared<ModuleData>();
+        mod->name = "m";
+        require(Value(mod).toString() == "<module m>", "module toString");
+    }
+
+    // 6. Re-entrant finally-throw unwinding and uncaught throw inside invokeClosure
+    {
+        const std::string code =
+            "import \"std/collections\" as col\n"
+            "try {\n"
+            "    col.map([1, 2], fn(x) {\n"
+            "        try {\n"
+            "            if x == 2 { throw \"fin_throw\" }\n"
+            "        } finally {\n"
+            "            say \"fin:${x}\"\n"
+            "        }\n"
+            "        return x\n"
+            "    })\n"
+            "} catch e {\n"
+            "    say \"outer:${e}\"\n"
+            "}\n";
+        std::string treeOut = runCode(code);
+        std::string vmOut = runVmCode(code);
+        require(treeOut == "fin:1\nfin:2\nouter:fin_throw\n", "tree finally-throw in callback: " + treeOut);
+        require(vmOut == treeOut, "vm finally-throw in callback parity: " + vmOut);
+
+        requireThrows<DragonError>([&]() {
+            runVmCode(
+                "import \"std/collections\" as col\n"
+                "col.map([1], fn(x) { throw \"uncaught_cb\" })\n");
+        }, "uncaught throw in callback");
+    }
+
+    // 7. DragonVM::invokeClosure arity > 255 guard
+    {
+        BytecodeModule m;
+        FunctionProto mainFn;
+        mainFn.name = "main";
+        mainFn.chunk.write(static_cast<uint8_t>(OpCode::OP_NULL), SourceSpan{});
+        mainFn.chunk.write(static_cast<uint8_t>(OpCode::OP_RETURN), SourceSpan{});
+        m.protos.push_back(std::move(mainFn));
+
+        DragonVM vm;
+        GcClosure cl(&m.protos[0]);
+        std::vector<Value> tooMany(256, Value(int64_t(1)));
+        requireThrows<DragonError>([&]() { vm.invokeClosure(&cl, tooMany, SourceSpan{}); },
+                                   "invokeClosure > 255 args");
+    }
 }
 
 } // namespace
