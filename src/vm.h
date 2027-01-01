@@ -24,12 +24,17 @@ public:
 
 class GcClosure : public GcObject {
 public:
+    const BytecodeModule* module = nullptr;
     const FunctionProto* proto = nullptr;
+    std::shared_ptr<Environment> moduleEnv;
     std::vector<GcUpvalue*> upvalues;
     StructInstancePtr boundThis;
 
-    explicit GcClosure(const FunctionProto* p, StructInstancePtr bt = nullptr)
-        : proto(p), boundThis(std::move(bt)) {}
+    explicit GcClosure(const FunctionProto* p,
+                       const BytecodeModule* m = nullptr,
+                       std::shared_ptr<Environment> env = nullptr,
+                       StructInstancePtr bt = nullptr)
+        : module(m), proto(p), moduleEnv(std::move(env)), boundThis(std::move(bt)) {}
 
     size_t approxSize() const override {
         return sizeof(*this) + upvalues.capacity() * sizeof(GcUpvalue*);
@@ -68,6 +73,7 @@ public:
     size_t stepsExecuted() const { return steps_; }
     size_t peakStackSize() const { return peakStack_; }
     size_t maxCallDepthSeen() const { return maxDepthSeen_; }
+    const std::unordered_map<std::string, ModulePtr>& vmModuleCache() const { return vmModuleCache_; }
 
     // Bridge for native higher-order functions (std/collections map/filter/reduce)
     Value invokeClosure(GcClosure* closure, const std::vector<Value>& args, const SourceSpan& span);
@@ -80,8 +86,11 @@ public:
 private:
     RuntimeConfig config_;
     GcHeap gc_;
-    Interpreter bridgeInterp_; // provides shared globals, stdlib, and ModuleLoader
-    std::vector<BytecodeModule> loadedModules_;
+    Interpreter bridgeInterp_; // provides shared globals, stdlib, and path/sandbox resolution
+    std::vector<std::shared_ptr<const BytecodeModule>> loadedModules_;
+    std::unordered_map<std::string, ModulePtr> vmModuleCache_;
+    std::vector<std::string> vmLoadingStack_;
+    std::vector<std::shared_ptr<Environment>> vmModuleEnvs_;
     ModulePtr currentModule_;
     StepHook stepHook_;
     CallHook callHook_;
@@ -104,6 +113,9 @@ private:
     GcUpvalue* captureUpvalue(size_t stackSlot);
     void closeUpvalues(size_t lastSlot);
     void collectGarbage();
+    ModulePtr loadVmModule(const std::string& importPath,
+                           const std::string& importerFile,
+                           const SourceSpan& span);
     [[noreturn]] void vmError(const SourceSpan& span, const std::string& msg);
     bool handleThrownValue(const Value& thrown, const SourceSpan& span, size_t minFrameDepth = 0);
 

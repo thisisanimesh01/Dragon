@@ -1,0 +1,11 @@
+// Supporting fixture module B: nested import + cross-module defaults + module-local state
+import "./mod_math.drn" as math
+import "std/collections" as col
+
+let scale = 99
+
+export def run_pipeline(items, prefix = "PIPE") {
+    let mul3 = math.make_multiplier(3)
+    let mapped = col.map(items, mul3)
+    return "${math.format_tag("ok", prefix)} -> ${mapped}"
+}

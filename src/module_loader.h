@@ -30,6 +30,9 @@ public:
     const std::unordered_map<std::string, ModulePtr>& cache() const { return cache_; }
 
     static std::string defaultAliasFor(const std::string& importPath);
+    std::string resolvePath(const std::string& importPath,
+                            const std::string& importerFile,
+                            const SourceSpan& span) const;
 
 private:
     std::string sandboxRoot_;
@@ -37,10 +40,6 @@ private:
     std::unordered_map<std::string, ModulePtr> cache_;
     std::vector<std::string> loadingStack_;
     std::vector<std::shared_ptr<Program>> keptPrograms_;
-
-    std::string resolvePath(const std::string& importPath,
-                            const std::string& importerFile,
-                            const SourceSpan& span) const;
 };
 
 } // namespace dragon

@@ -39,6 +39,7 @@ DRAGON_BIN=./build-debug/dragon ./demo/run.sh
 | [`test_cases/04_error_handling.drn`](test_cases/04_error_handling.drn) | [`results/04_error_handling.txt`](results/04_error_handling.txt) | Structured exception handling with `try`, `catch`, `finally`, and `throw`. |
 | [`test_cases/05_runtime_error_diagnostic.drn`](test_cases/05_runtime_error_diagnostic.drn) | [`results/05_runtime_error_diagnostic.txt`](results/05_runtime_error_diagnostic.txt) | Intentional uncaught runtime error (division by zero) demonstrating error diagnostics and expected exit code `5`. |
 | [`test_cases/06_runtime_stabilization.drn`](test_cases/06_runtime_stabilization.drn) | [`results/06_runtime_stabilization.txt`](results/06_runtime_stabilization.txt) | Runtime stabilization checks: logical `&&`/`\|\|` bool normalization and re-entrant `std/collections` exception unwinding. |
+| [`test_cases/07_module_system.drn`](test_cases/07_module_system.drn) | [`results/07_module_system.txt`](results/07_module_system.txt) | VM-native local module execution, nested imports, module-local state isolation, cross-module default parameters, and closures (using supporting modules in `test_cases/fixtures/`). |
 
 ## Maintenance Rules
 

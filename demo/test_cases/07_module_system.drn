@@ -1,0 +1,13 @@
+// Demo 07: VM-native module system, nested imports, cross-module defaults, and closures
+import "./fixtures/mod_math.drn" as math
+import "./fixtures/mod_pipeline.drn" as pipe
+
+let scale = 1
+
+say math.format_tag("direct")
+say math.format_tag("custom", "APP")
+
+let mul_default = math.make_multiplier()
+say "default closure: ${mul_default()}, ${mul_default(5)}"
+say pipe.run_pipeline([1, 2, 3])
+say "main scale: ${scale}"
