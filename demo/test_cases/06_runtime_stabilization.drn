@@ -1,0 +1,23 @@
+// Demo 06: Runtime stabilization (logical bool normalization, re-entrant try/catch, and safe formatting)
+import "std/collections" as col
+
+say "logical &&: ${0 && 5}, ${"a" && "b"}"
+say "logical ||: ${1 || 5}, ${"" || "z"}"
+say "bool equality: ${(0 && 5) == false}, ${("a" && "b") == true}"
+
+try {
+    col.map([1, 2, 3], fn(x) {
+        if x == 2 {
+            throw "callback_abort"
+        }
+        return x
+    })
+} catch e {
+    say "re-entrant throw caught: ${e}"
+}
+
+try {
+    col.filter([2, 0, 4], fn(x) => (10 / x) > 1)
+} catch err {
+    say "re-entrant runtime error caught: ${err["type"]} - ${err["message"]}"
+}

@@ -994,6 +994,69 @@ TEST_CASE(final_safety_closure_upvalue_and_default_bounds) {
     }
 }
 
+TEST_CASE(phase3_m1_runtime_stabilization_regressions) {
+    // 1. Non-integer slice indices must throw DragonError on both engines (not std::bad_variant_access)
+    requireThrows<DragonError>([&]() { runCode("let s = \"hello\"; say s[\"a\":2]"); }, "tree slice non-int start");
+    requireThrows<DragonError>([&]() { runVmCode("let s = \"hello\"; say s[\"a\":2]"); }, "vm slice non-int start");
+    requireThrows<DragonError>([&]() { runCode("let xs = [1, 2, 3]; say xs[0:1.5]"); }, "tree slice non-int end");
+    requireThrows<DragonError>([&]() { runVmCode("let xs = [1, 2, 3]; say xs[0:1.5]"); }, "vm slice non-int end");
+
+    // 2. Logical && and || must return normalized bool values on both engines
+    {
+        const std::string code =
+            "say (0 && 5)\n"
+            "say (1 || 5)\n"
+            "say (\"a\" && \"b\")\n"
+            "say (\"\" || \"z\")\n"
+            "say (0 && 5) == false\n"
+            "say (\"a\" && \"b\") == true\n";
+        std::string treeOut = runCode(code);
+        std::string vmOut = runVmCode(code);
+        require(treeOut == "false\ntrue\ntrue\ntrue\ntrue\ntrue\n", "tree logical bool normalization: " + treeOut);
+        require(vmOut == treeOut, "vm logical bool parity: " + vmOut);
+    }
+
+    // 3. Re-entrant native callback (std/collections) exception unwinding to outer try/catch
+    {
+        const std::string code =
+            "import \"std/collections\" as col\n"
+            "try {\n"
+            "    col.map([1, 2, 3], fn(x) {\n"
+            "        if x == 2 { throw \"boom\" }\n"
+            "        return x\n"
+            "    })\n"
+            "    say \"unreachable\"\n"
+            "} catch e {\n"
+            "    say \"caught: ${e}\"\n"
+            "}\n"
+            "try {\n"
+            "    col.filter([1, 0, 2], fn(x) => (10 / x) > 1)\n"
+            "    say \"unreachable2\"\n"
+            "} catch e2 {\n"
+            "    say \"caught_rt: ${e2[\"type\"]}\"\n"
+            "}\n";
+        std::string treeOut = runCode(code);
+        std::string vmOut = runVmCode(code);
+        require(treeOut == "caught: boom\ncaught_rt: runtime\n", "tree re-entrant try/catch: " + treeOut);
+        require(vmOut == treeOut, "vm re-entrant try/catch parity: " + vmOut);
+    }
+
+    // 4. VM call-stack diagnostic includes call-site filename:line
+    {
+        bool caught = false;
+        try {
+            runVmCode("def divide(a, b) {\n    return a / b\n}\nsay divide(10, 0)\n");
+        } catch (const DragonError& err) {
+            caught = true;
+            require(err.category() == ErrorCategory::Runtime, "expected runtime error");
+            require(!err.callStack().empty(), "expected non-empty VM call stack");
+            require(err.callStack().back().find("divide (<test>:4)") != std::string::npos,
+                    "expected call-site line in VM stack frame, got: " + err.callStack().back());
+        }
+        require(caught, "expected VM division by zero error");
+    }
+}
+
 } // namespace
 
 int main() {

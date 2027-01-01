@@ -1,0 +1,25 @@
+// Demo 03: Standard library modules (math, strings, collections, json, path, random)
+import "std/math" as m
+import "std/strings" as s
+import "std/collections" as c
+import "std/json" as json
+import "std/path" as p
+import "std/random" as rng
+
+say "round(3.6) = ${m.round(3.6)}"
+say "starts_with = ${s.starts_with("dragon", "dra")}"
+say "replace = ${s.replace("foo bar foo", "foo", "baz")}"
+
+let squares = c.map([1, 2, 3, 4], fn(x) => x * x)
+let total = c.reduce(squares, fn(a, b) => a + b, 0)
+say "sum of squares = ${total}"
+
+let payload = json.stringify({"project": "Dragon", "version": "0.2.0-rc1", "items": [1, 2, 3]})
+say "json = ${payload}"
+let parsed = json.parse(payload)
+say "parsed project = ${parsed["project"]}"
+
+say "basename = ${p.basename("/tmp/demo/app.drn")}"
+
+rng.seed(42)
+say "seeded rand_int = ${rng.rand_int(1, 100)}"

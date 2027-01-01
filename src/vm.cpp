@@ -17,6 +17,11 @@ namespace dragon {
 
 namespace {
 
+struct VmThrownSignal {
+    Value value;
+    SourceSpan span;
+};
+
 class VmClosureCallable : public Callable {
 public:
     VmClosureCallable(DragonVM* vm, GcClosure* closure)
@@ -241,14 +246,26 @@ void DragonVM::vmError(const SourceSpan& span, const std::string& msg) {
     std::vector<std::string> cs;
     for (size_t i = 0; i < frames_.size(); ++i) {
         if (frames_[i].closure && frames_[i].closure->proto) {
-            cs.push_back(frames_[i].closure->proto->name);
+            std::string entry = frames_[i].closure->proto->name;
+            if (i > 0 && frames_[i - 1].closure && frames_[i - 1].closure->proto) {
+                const auto& callerSpans = frames_[i - 1].closure->proto->chunk.spans;
+                size_t callIp = frames_[i - 1].ip > 0 ? frames_[i - 1].ip - 1 : 0;
+                if (callIp < callerSpans.size()) {
+                    const SourceSpan& csSpan = callerSpans[callIp];
+                    entry += " (" + csSpan.filename + ":" + std::to_string(csSpan.line) + ")";
+                }
+            }
+            cs.push_back(std::move(entry));
         }
     }
     throw DragonError(ErrorCategory::Runtime, span, msg, std::move(cs));
 }
 
-bool DragonVM::handleThrownValue(const Value& thrown, const SourceSpan& span) {
+bool DragonVM::handleThrownValue(const Value& thrown, const SourceSpan& span, size_t minFrameDepth) {
     while (!tryStack_.empty()) {
+        if (tryStack_.back().frameIndex < minFrameDepth) {
+            return false;
+        }
         VmTryHandler h = tryStack_.back();
         tryStack_.pop_back();
         while (frames_.size() > h.frameIndex + 1) {
@@ -415,6 +432,9 @@ void DragonVM::callClosure(GcClosure* closure, uint8_t argCount, const SourceSpa
 }
 
 Value DragonVM::invokeClosure(GcClosure* closure, const std::vector<Value>& args, const SourceSpan& span) {
+    if (args.size() > 255) {
+        vmError(span, "Too many arguments passed to closure (max 255)");
+    }
     size_t targetDepth = frames_.size();
     push(Value(std::make_shared<VmClosureCallable>(this, closure)));
     for (const auto& a : args) {
@@ -778,6 +798,8 @@ Value DragonVM::runLoop(size_t targetFrameDepth) {
                     Value startVal = (flags & 1) ? pop() : Value();
                     Value obj = pop();
                     if (!obj.isList() && !obj.isString()) vmError(span, "Slice requires a list or string");
+                    if ((flags & 1) && !startVal.isInt()) vmError(span, "Slice start must be an integer");
+                    if ((flags & 2) && !endVal.isInt()) vmError(span, "Slice end must be an integer");
                     int64_t n = obj.isList() ? static_cast<int64_t>(obj.asList()->size())
                                              : static_cast<int64_t>(obj.asString().size());
                     int64_t start = (flags & 1) ? std::max<int64_t>(0, std::min(startVal.asInt(), n)) : 0;
@@ -803,9 +825,13 @@ Value DragonVM::runLoop(size_t targetFrameDepth) {
                             auto mit = inst->type->methods.find(mem);
                             if (mit != inst->type->methods.end()) {
                                 auto* vc = dynamic_cast<VmClosureCallable*>(mit->second.get());
-                                GcClosure* bound = gc_.allocate<GcClosure>(vc->rawClosure()->proto, inst);
-                                bound->upvalues = vc->rawClosure()->upvalues;
-                                push(Value(std::make_shared<VmClosureCallable>(this, bound)));
+                                if (vc) {
+                                    GcClosure* bound = gc_.allocate<GcClosure>(vc->rawClosure()->proto, inst);
+                                    bound->upvalues = vc->rawClosure()->upvalues;
+                                    push(Value(std::make_shared<VmClosureCallable>(this, bound)));
+                                } else {
+                                    push(mit->second);
+                                }
                             } else {
                                 vmError(span, "Struct has no member '" + mem + "'");
                             }
@@ -857,7 +883,10 @@ Value DragonVM::runLoop(size_t targetFrameDepth) {
                 }
                 case OpCode::OP_THROW: {
                     Value thrown = pop();
-                    if (!handleThrownValue(thrown, span)) {
+                    if (!handleThrownValue(thrown, span, targetFrameDepth)) {
+                        if (targetFrameDepth > 0) {
+                            throw VmThrownSignal{std::move(thrown), span};
+                        }
                         vmError(span, "Uncaught exception: " + thrown.toString());
                     }
                     break;
@@ -897,7 +926,10 @@ Value DragonVM::runLoop(size_t targetFrameDepth) {
                     } else if (frame.pendingType == VmFrame::PendingExitType::THROW) {
                         Value thrown = std::move(frame.pendingValue);
                         frame.pendingType = VmFrame::PendingExitType::NONE;
-                        if (!handleThrownValue(thrown, span)) {
+                        if (!handleThrownValue(thrown, span, targetFrameDepth)) {
+                            if (targetFrameDepth > 0) {
+                                throw VmThrownSignal{std::move(thrown), span};
+                            }
                             vmError(span, "Uncaught exception: " + thrown.toString());
                         }
                     }
@@ -939,13 +971,20 @@ Value DragonVM::runLoop(size_t targetFrameDepth) {
                     break;
                 }
             }
+        } catch (const VmThrownSignal& sig) {
+            if (!handleThrownValue(sig.value, sig.span, targetFrameDepth)) {
+                if (targetFrameDepth > 0) {
+                    throw;
+                }
+                vmError(sig.span, "Uncaught exception: " + sig.value.toString());
+            }
         } catch (const DragonError& err) {
             if (err.category() == ErrorCategory::Runtime && !tryStack_.empty()) {
                 auto m = std::make_shared<MapData>();
                 m->entries[std::string("type")] = Value("runtime");
                 m->entries[std::string("message")] = Value(std::string(err.what()));
                 m->entries[std::string("line")] = Value(static_cast<int64_t>(err.span().line));
-                if (!handleThrownValue(Value(m), span)) {
+                if (!handleThrownValue(Value(m), span, targetFrameDepth)) {
                     throw;
                 }
             } else {

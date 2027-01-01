@@ -1,0 +1,27 @@
+// Demo 01: Variables, types, string interpolation, control flow, and functions
+const LANGUAGE = "Dragon"
+let count = 0
+
+def greet(name, prefix = "Hello") {
+    return "${prefix}, ${name}!"
+}
+
+def sum_all(...nums) {
+    let total = 0
+    for n in nums {
+        total += n
+    }
+    return total
+}
+
+say greet(LANGUAGE)
+say greet("World", "Welcome")
+
+for i in range(1, 6) {
+    if i == 3 {
+        continue
+    }
+    count += i
+}
+say "Loop sum (skipping 3): ${count}"
+say "Variadic sum: ${sum_all(10, 20, 30, 40)}"

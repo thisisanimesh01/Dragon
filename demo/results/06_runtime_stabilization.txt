@@ -1,0 +1,22 @@
+Test Case: 06_runtime_stabilization.drn
+Status: PASS
+Expected Exit Code: 0
+Engine Parity: MATCH
+
+=== Tree-Walk Engine (--engine=tree) ===
+Exit Code: 0
+Output:
+logical &&: false, true
+logical ||: true, true
+bool equality: true, true
+re-entrant throw caught: callback_abort
+re-entrant runtime error caught: runtime - Division by zero
+
+=== Bytecode VM Engine (--engine=vm) ===
+Exit Code: 0
+Output:
+logical &&: false, true
+logical ||: true, true
+bool equality: true, true
+re-entrant throw caught: callback_abort
+re-entrant runtime error caught: runtime - Division by zero

@@ -1,0 +1,18 @@
+// Demo 04: Structured exception handling with try / catch / finally / throw
+def parse_positive(n) {
+    if n <= 0 {
+        throw "must be positive: ${n}"
+    }
+    return n * 2
+}
+
+for candidate in [5, -2, 8] {
+    try {
+        let doubled = parse_positive(candidate)
+        say "ok(${candidate}) -> ${doubled}"
+    } catch err {
+        say "caught(${candidate}) -> ${err}"
+    } finally {
+        say "finally(${candidate})"
+    }
+}
