@@ -1129,6 +1129,247 @@ TEST_CASE(phase3_m1_runtime_stabilization_regressions) {
     }
 }
 
+TEST_CASE(phase3_m2_vm_module_system_hardening) {
+    namespace fs = std::filesystem;
+    fs::path tmpDir = fs::temp_directory_path() / "dragon_vm_mod_m2_test";
+    fs::remove_all(tmpDir);
+    fs::create_directories(tmpDir / "sub");
+
+    // Module A: default parameters, variadic, closure, module-local global 'state'
+    {
+        std::ofstream f(tmpDir / "mod_a.drn");
+        f << "let state = 100\n"
+             "export def greet(name, prefix = \"Hi\") { return \"${prefix}:${name}:${state}\" }\n"
+             "export def make_adder(base = 10) { return fn(x = 5) => base + x + state }\n"
+             "export def sum_var(init = 1, ...rest) {\n"
+             "    let acc = init\n"
+             "    for r in rest { acc += r }\n"
+             "    return acc\n"
+             "}\n"
+             "export def bump_state(delta) { state += delta; return state }\n"
+             "export def may_throw(flag) { if flag { throw \"mod_a_err\" } return 42 }\n";
+    }
+    // Module B: also defines module-local 'state', imports mod_a, has its own default params
+    {
+        std::ofstream f(tmpDir / "mod_b.drn");
+        f << "import \"./mod_a.drn\" as a\n"
+             "let state = 999\n"
+             "export def b_info(tag = \"B\") { return \"${tag}:${state}:${a.greet(\"ok\")}\" }\n"
+             "export def use_cb(xs) {\n"
+             "    import \"std/collections\" as col\n"
+             "    let fn_add = a.make_adder(2)\n"
+             "    return col.map(xs, fn_add)\n"
+             "}\n";
+    }
+    // Module C: diamond import of mod_a, counts init via side-effect
+    {
+        std::ofstream f(tmpDir / "sub/counter.drn");
+        f << "export let hits = 0\n"
+             "export def inc() { hits += 1; return hits }\n";
+    }
+    {
+        std::ofstream f(tmpDir / "sub/left.drn");
+        f << "import \"./counter.drn\" as c\n"
+             "export def l() { return c.inc() }\n";
+    }
+    {
+        std::ofstream f(tmpDir / "sub/right.drn");
+        f << "import \"./counter.drn\" as c\n"
+             "export def r() { return c.inc() }\n";
+    }
+    // Cyclic modules
+    {
+        std::ofstream fa(tmpDir / "cyc1.drn");
+        fa << "import \"./cyc2.drn\"\n";
+        std::ofstream fb(tmpDir / "cyc2.drn");
+        fb << "import \"./cyc1.drn\"\n";
+    }
+    // Failing-init module
+    {
+        std::ofstream f(tmpDir / "bad_init.drn");
+        f << "export let x = 1\n"
+             "throw \"init_boom\"\n";
+    }
+    // Outside-sandbox file
+    fs::path outsideFile = fs::temp_directory_path() / "dragon_outside_m2.drn";
+    {
+        std::ofstream f(outsideFile);
+        f << "export const SECRET = 7\n";
+    }
+
+    // 1. Differential parity: cross-module defaults, closures, module-local globals, diamond caching, callbacks
+    {
+        std::string mainPath = (tmpDir / "main.drn").string();
+        std::string code =
+            "import \"./mod_a.drn\" as a\n"
+            "import \"./mod_b.drn\" as b\n"
+            "import \"./sub/left.drn\" as l\n"
+            "import \"./sub/right.drn\" as r\n"
+            "let state = 1\n"
+            "say a.greet(\"D\")\n"
+            "say a.greet(\"D\", \"Yo\")\n"
+            "let add10 = a.make_adder()\n"
+            "say add10()\n"
+            "say add10(7)\n"
+            "say a.sum_var()\n"
+            "say a.sum_var(5, 10, 20)\n"
+            "say a.bump_state(25)\n"
+            "say b.b_info()\n"
+            "say \"main_state:${state}\"\n"
+            "say l.l()\n"
+            "say r.r()\n"
+            "say b.use_cb([1, 2, 3])\n"
+            "try {\n"
+            "    a.may_throw(true)\n"
+            "} catch e {\n"
+            "    say \"caught:${e}\"\n"
+            "}\n";
+
+        auto runFileTree = [&]() {
+            auto tokens = tokenize(code, mainPath);
+            Program prog = parse(tokens);
+            SemanticAnalyzer sem;
+            sem.analyze(prog);
+            RuntimeConfig cfg;
+            cfg.sandboxRoot = tmpDir.string();
+            Interpreter interp(cfg);
+            std::ostringstream oss;
+            auto* oldBuf = std::cout.rdbuf(oss.rdbuf());
+            try {
+                interp.execute(prog);
+            } catch (...) {
+                std::cout.rdbuf(oldBuf);
+                throw;
+            }
+            std::cout.rdbuf(oldBuf);
+            return oss.str();
+        };
+
+        std::vector<std::string> vmCalledFns;
+        auto runFileVm = [&]() {
+            auto tokens = tokenize(code, mainPath);
+            Program prog = parse(tokens);
+            SemanticAnalyzer sem;
+            sem.analyze(prog);
+            BytecodeCompiler compiler;
+            BytecodeModule mod = compiler.compile(prog, mainPath);
+            RuntimeConfig cfg;
+            cfg.sandboxRoot = tmpDir.string();
+            DragonVM vm(cfg);
+            vm.setCallHook([&](const std::string& fn, bool isEnter) {
+                if (isEnter) vmCalledFns.push_back(fn);
+            });
+            std::ostringstream oss;
+            auto* oldBuf = std::cout.rdbuf(oss.rdbuf());
+            try {
+                vm.execute(mod);
+            } catch (...) {
+                std::cout.rdbuf(oldBuf);
+                throw;
+            }
+            std::cout.rdbuf(oldBuf);
+            require(vm.vmModuleCache().size() >= 5, "expected VM native module cache to hold local modules");
+            return oss.str();
+        };
+
+        std::string treeOut = runFileTree();
+        std::string vmOut = runFileVm();
+        require(vmOut == treeOut, "M2 cross-module differential mismatch:\nTREE:\n" + treeOut + "\nVM:\n" + vmOut);
+        require(std::find(vmCalledFns.begin(), vmCalledFns.end(), "greet") != vmCalledFns.end(),
+                "expected mod_a.greet to execute as VM bytecode");
+        require(std::find(vmCalledFns.begin(), vmCalledFns.end(), "b_info") != vmCalledFns.end(),
+                "expected mod_b.b_info to execute as VM bytecode");
+    }
+
+    // 2. Cyclic import, missing import, remote URL, and sandbox traversal rejection on VM
+    {
+        std::string cycMain = (tmpDir / "cyc_main.drn").string();
+        requireThrows<DragonError>([&]() {
+            auto prog = parse(tokenize("import \"./cyc1.drn\"", cycMain));
+            SemanticAnalyzer sem;
+            sem.analyze(prog);
+            BytecodeCompiler c;
+            DragonVM vm;
+            vm.execute(c.compile(prog, cycMain));
+        }, "VM cyclic import");
+
+        requireThrows<DragonError>([&]() {
+            auto prog = parse(tokenize("import \"./does_not_exist.drn\"", cycMain));
+            SemanticAnalyzer sem;
+            sem.analyze(prog);
+            BytecodeCompiler c;
+            DragonVM vm;
+            vm.execute(c.compile(prog, cycMain));
+        }, "VM missing import");
+
+        requireThrows<DragonError>([&]() {
+            auto prog = parse(tokenize("import \"https://example.com/mod.drn\"", cycMain));
+            SemanticAnalyzer sem;
+            sem.analyze(prog);
+            BytecodeCompiler c;
+            DragonVM vm;
+            vm.execute(c.compile(prog, cycMain));
+        }, "VM remote import");
+
+        requireThrows<DragonError>([&]() {
+            auto prog = parse(tokenize("import \"../dragon_outside_m2.drn\"", cycMain));
+            SemanticAnalyzer sem;
+            sem.analyze(prog);
+            BytecodeCompiler c;
+            RuntimeConfig cfg;
+            cfg.sandboxRoot = tmpDir.string();
+            DragonVM vm(cfg);
+            vm.execute(c.compile(prog, cycMain));
+        }, "VM sandbox traversal import");
+    }
+
+    // 3. Failed-import cleanup & recovery, plus GC stress over cross-module closures
+    {
+        std::string recMain = (tmpDir / "rec_main.drn").string();
+        std::string recCode =
+            "try {\n"
+            "    import \"./bad_init.drn\" as bad\n"
+            "} catch e {\n"
+            "    say \"bad_caught:${e}\"\n"
+            "}\n"
+            "try {\n"
+            "    import \"./bad_init.drn\" as bad2\n"
+            "} catch e2 {\n"
+            "    say \"bad_retry:${e2}\"\n"
+            "}\n"
+            "import \"./mod_a.drn\" as a\n"
+            "let f = a.make_adder(1)\n"
+            "let total = 0\n"
+            "for i in range(0, 200) {\n"
+            "    let tmp = [i, i + 1, i + 2]\n"
+            "    total += f(tmp[0])\n"
+            "}\n"
+            "say \"gc_total:${total}\"\n";
+        auto prog = parse(tokenize(recCode, recMain));
+        SemanticAnalyzer sem;
+        sem.analyze(prog);
+        BytecodeCompiler c;
+        DragonVM vm;
+        std::ostringstream oss;
+        auto* oldBuf = std::cout.rdbuf(oss.rdbuf());
+        try {
+            vm.execute(c.compile(prog, recMain));
+        } catch (...) {
+            std::cout.rdbuf(oldBuf);
+            throw;
+        }
+        std::cout.rdbuf(oldBuf);
+        std::string expected = "bad_caught:init_boom\nbad_retry:init_boom\ngc_total:40100\n";
+        require(oss.str() == expected, "failed-import recovery & GC stress: " + oss.str());
+        std::string badCanon = fs::weakly_canonical(tmpDir / "bad_init.drn").string();
+        require(vm.vmModuleCache().find(badCanon) == vm.vmModuleCache().end(),
+                "failed module must not remain in VM module cache");
+    }
+
+    fs::remove_all(tmpDir);
+    fs::remove(outsideFile);
+}
+
 } // namespace
 
 int main() {

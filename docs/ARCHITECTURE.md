@@ -109,3 +109,11 @@ sequenceDiagram
     Fn->>Stack: Pop frame (~CallFrameGuard)
     Fn-->>Caller: Return Value
 ```
+
+## 6. VM-Native Module Execution and Ownership
+
+When running with `--engine=vm`, `OP_IMPORT` routes `std/*` imports through the native stdlib loader and compiles local `.drn` modules to verified `BytecodeModule`s executed directly on `DragonVM`:
+
+- **Explicit Module Ownership**: Each `GcClosure` stores a stable `const BytecodeModule*` (`module`) and `std::shared_ptr<Environment>` (`moduleEnv`), eliminating any dependency on `loadedModules_.back()`. Default-parameter thunks, nested `OP_CLOSURE`s, and `OP_STRUCT` methods inherit their parent's `module` and `moduleEnv`.
+- **Module-Local Globals**: Each imported `.drn` module executes in its own `Environment` chained to the shared builtins root, preventing top-level global collisions across modules while keeping `vmModuleEnvs_` rooted for `GcHeap` mark-and-sweep collection.
+- **Caching & Failure Recovery**: `DragonVM::loadVmModule` reuses `ModuleLoader::resolvePath` for canonical path containment (`--sandbox-root`) and search paths, detects circular imports via `vmLoadingStack_`, and commits to `vmModuleCache_` only after module initialization succeeds. Failed imports roll back transient module/environment state cleanly.

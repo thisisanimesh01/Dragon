@@ -94,6 +94,9 @@ DragonVM::~DragonVM() {
     frames_.clear();
     openUpvalues_.clear();
     activeCallables_.clear();
+    vmModuleCache_.clear();
+    vmModuleEnvs_.clear();
+    loadedModules_.clear();
     gc_.freeAll();
 }
 
@@ -221,6 +224,14 @@ void DragonVM::collectGarbage() {
     for (const auto& kv : bridgeInterp_.globals()->values()) pushVal(kv.second);
     for (const auto& mkv : bridgeInterp_.moduleLoader().cache()) {
         if (mkv.second) pushVal(Value(mkv.second));
+    }
+    for (const auto& mkv : vmModuleCache_) {
+        if (mkv.second) pushVal(Value(mkv.second));
+    }
+    for (const auto& menv : vmModuleEnvs_) {
+        if (menv) {
+            for (const auto& kv : menv->values()) pushVal(kv.second);
+        }
     }
     if (currentModule_) pushVal(Value(currentModule_));
 
@@ -399,11 +410,14 @@ void DragonVM::callClosure(GcClosure* closure, uint8_t argCount, const SourceSpa
     for (size_t i = argCount; i < regularCount; ++i) {
         uint16_t dpIdx = proto->defaultProtos[i];
         if (dpIdx != 0xFFFF) {
-            const auto& mod = loadedModules_.back();
-            if (dpIdx >= mod.protos.size()) {
+            const BytecodeModule* mod = closure->module;
+            if (!mod) {
+                vmError(span, "Closure missing owning bytecode module");
+            }
+            if (dpIdx >= mod->protos.size()) {
                 vmError(span, "Default parameter prototype index out of bounds");
             }
-            GcClosure* defCl = gc_.allocate<GcClosure>(&mod.protos[dpIdx]);
+            GcClosure* defCl = gc_.allocate<GcClosure>(&mod->protos[dpIdx], mod, closure->moduleEnv);
             if (defCl->proto->upvalueCount > closure->upvalues.size()) {
                 vmError(span, "Default parameter upvalue count exceeds closure upvalues");
             }
@@ -446,13 +460,94 @@ Value DragonVM::invokeClosure(GcClosure* closure, const std::vector<Value>& args
 
 Value DragonVM::execute(const BytecodeModule& mod) {
     verifyBytecodeModule(mod);
-    loadedModules_.push_back(mod);
-    const BytecodeModule& storedMod = loadedModules_.back();
+    auto storedMod = std::make_shared<BytecodeModule>(mod);
+    loadedModules_.push_back(storedMod);
 
-    GcClosure* mainClosure = gc_.allocate<GcClosure>(&storedMod.protos[0]);
+    GcClosure* mainClosure = gc_.allocate<GcClosure>(
+        &storedMod->protos[0], storedMod.get(), bridgeInterp_.globals());
     push(Value(std::make_shared<VmClosureCallable>(this, mainClosure)));
     frames_.push_back(VmFrame{mainClosure, 0, 0, VmFrame::PendingExitType::NONE, Value()});
     return runLoop(0);
+}
+
+ModulePtr DragonVM::loadVmModule(const std::string& importPath,
+                                 const std::string& importerFile,
+                                 const SourceSpan& span) {
+    if (importPath.rfind("std/", 0) == 0) {
+        return bridgeInterp_.moduleLoader().loadModule(bridgeInterp_, importPath, importerFile, span);
+    }
+
+    std::string canonPath = bridgeInterp_.moduleLoader().resolvePath(importPath, importerFile, span);
+
+    auto cacheIt = vmModuleCache_.find(canonPath);
+    if (cacheIt != vmModuleCache_.end()) {
+        return cacheIt->second;
+    }
+
+    if (std::find(vmLoadingStack_.begin(), vmLoadingStack_.end(), canonPath) != vmLoadingStack_.end()) {
+        vmError(span, "Circular module import detected: " + canonPath);
+    }
+
+    std::ifstream file(canonPath, std::ios::binary | std::ios::ate);
+    if (!file.is_open()) {
+        vmError(span, "Could not open module: " + canonPath);
+    }
+    std::streamsize sz = file.tellg();
+    constexpr size_t kMaxModuleBytes = 16ULL * 1024ULL * 1024ULL;
+    if (sz < 0 || static_cast<size_t>(sz) > kMaxModuleBytes) {
+        vmError(span, "Imported module exceeds maximum 16 MiB size limit: " + canonPath);
+    }
+    file.seekg(0, std::ios::beg);
+    std::string source(static_cast<size_t>(sz), '\0');
+    if (sz > 0 && !file.read(&source[0], sz)) {
+        vmError(span, "Failed to read module: " + canonPath);
+    }
+
+    vmLoadingStack_.push_back(canonPath);
+    struct StackPopGuard {
+        std::vector<std::string>& s;
+        ~StackPopGuard() { if (!s.empty()) s.pop_back(); }
+    } popGuard{vmLoadingStack_};
+
+    auto tokens = tokenize(source, canonPath);
+    Program program = parse(tokens);
+    SemanticAnalyzer sem;
+    sem.analyze(program);
+    BytecodeCompiler compiler;
+    BytecodeModule compiled = compiler.compile(program, canonPath);
+    verifyBytecodeModule(compiled);
+
+    auto storedMod = std::make_shared<BytecodeModule>(std::move(compiled));
+    auto modEnv = std::make_shared<Environment>(bridgeInterp_.globals());
+    auto mod = std::make_shared<ModuleData>();
+    mod->name = ModuleLoader::defaultAliasFor(importPath);
+    mod->canonicalPath = canonPath;
+
+    loadedModules_.push_back(storedMod);
+    vmModuleEnvs_.push_back(modEnv);
+    bool committed = false;
+    struct CleanupOnFailure {
+        std::vector<std::shared_ptr<const BytecodeModule>>& mods;
+        std::vector<std::shared_ptr<Environment>>& envs;
+        ModulePtr& curMod;
+        ModulePtr prevMod;
+        bool& committed;
+        ~CleanupOnFailure() {
+            curMod = prevMod;
+            if (!committed) {
+                if (!envs.empty()) envs.pop_back();
+                if (!mods.empty()) mods.pop_back();
+            }
+        }
+    } cleanup{loadedModules_, vmModuleEnvs_, currentModule_, currentModule_, committed};
+
+    currentModule_ = mod;
+    GcClosure* modClosure = gc_.allocate<GcClosure>(&storedMod->protos[0], storedMod.get(), modEnv);
+    invokeClosure(modClosure, {}, span);
+
+    committed = true;
+    vmModuleCache_[canonPath] = mod;
+    return mod;
 }
 
 Value DragonVM::runLoop(size_t targetFrameDepth) {
@@ -508,19 +603,22 @@ Value DragonVM::runLoop(size_t targetFrameDepth) {
                     uint16_t nameIdx = readU16(frame);
                     bool isConst = chunk.code[frame.ip++] != 0;
                     const std::string& name = chunk.constants[nameIdx].asString();
-                    bridgeInterp_.globals()->define(name, pop(), true, span, isConst);
+                    Environment* env = frame.closure->moduleEnv ? frame.closure->moduleEnv.get() : bridgeInterp_.globals().get();
+                    env->define(name, pop(), true, span, isConst);
                     break;
                 }
                 case OpCode::OP_GET_GLOBAL: {
                     uint16_t nameIdx = readU16(frame);
                     const std::string& name = chunk.constants[nameIdx].asString();
-                    push(bridgeInterp_.globals()->get(name, span));
+                    Environment* env = frame.closure->moduleEnv ? frame.closure->moduleEnv.get() : bridgeInterp_.globals().get();
+                    push(env->get(name, span));
                     break;
                 }
                 case OpCode::OP_SET_GLOBAL: {
                     uint16_t nameIdx = readU16(frame);
                     const std::string& name = chunk.constants[nameIdx].asString();
-                    bridgeInterp_.globals()->assign(name, peek(0), span);
+                    Environment* env = frame.closure->moduleEnv ? frame.closure->moduleEnv.get() : bridgeInterp_.globals().get();
+                    env->assign(name, peek(0), span);
                     break;
                 }
                 case OpCode::OP_GET_LOCAL: {
@@ -618,10 +716,11 @@ Value DragonVM::runLoop(size_t targetFrameDepth) {
                 }
                 case OpCode::OP_CLOSURE: {
                     uint16_t protoIdx = readU16(frame);
-                    const BytecodeModule& mod = loadedModules_.back();
-                    if (protoIdx >= mod.protos.size()) vmError(span, "Closure prototype index out of bounds");
-                    const FunctionProto* p = &mod.protos[protoIdx];
-                    GcClosure* cl = gc_.allocate<GcClosure>(p);
+                    const BytecodeModule* mod = frame.closure->module;
+                    if (!mod) vmError(span, "Frame closure missing owning bytecode module");
+                    if (protoIdx >= mod->protos.size()) vmError(span, "Closure prototype index out of bounds");
+                    const FunctionProto* p = &mod->protos[protoIdx];
+                    GcClosure* cl = gc_.allocate<GcClosure>(p, mod, frame.closure->moduleEnv);
                     for (uint16_t i = 0; i < p->upvalueCount; ++i) {
                         bool isLocal = chunk.code[frame.ip++] != 0;
                         uint16_t idx = readU16(frame);
@@ -826,7 +925,11 @@ Value DragonVM::runLoop(size_t targetFrameDepth) {
                             if (mit != inst->type->methods.end()) {
                                 auto* vc = dynamic_cast<VmClosureCallable*>(mit->second.get());
                                 if (vc) {
-                                    GcClosure* bound = gc_.allocate<GcClosure>(vc->rawClosure()->proto, inst);
+                                    GcClosure* bound = gc_.allocate<GcClosure>(
+                                        vc->rawClosure()->proto,
+                                        vc->rawClosure()->module,
+                                        vc->rawClosure()->moduleEnv,
+                                        inst);
                                     bound->upvalues = vc->rawClosure()->upvalues;
                                     push(Value(std::make_shared<VmClosureCallable>(this, bound)));
                                 } else {
@@ -861,11 +964,13 @@ Value DragonVM::runLoop(size_t targetFrameDepth) {
                 }
                 case OpCode::OP_STRUCT: {
                     uint16_t stIdx = readU16(frame);
-                    const auto& mod = loadedModules_.back();
-                    const StructProto& sp = mod.structs[stIdx];
+                    const BytecodeModule* mod = frame.closure->module;
+                    if (!mod) vmError(span, "Frame closure missing owning bytecode module");
+                    if (stIdx >= mod->structs.size()) vmError(span, "Struct prototype index out of bounds");
+                    const StructProto& sp = mod->structs[stIdx];
                     std::unordered_map<std::string, CallablePtr> methods;
                     for (const auto& m : sp.methods) {
-                        GcClosure* cl = gc_.allocate<GcClosure>(&mod.protos[m.second]);
+                        GcClosure* cl = gc_.allocate<GcClosure>(&mod->protos[m.second], mod, frame.closure->moduleEnv);
                         methods[m.first] = std::make_shared<VmClosureCallable>(this, cl);
                     }
                     push(Value(std::make_shared<StructType>(sp.name, sp.fields, std::move(methods))));
@@ -954,19 +1059,20 @@ Value DragonVM::runLoop(size_t targetFrameDepth) {
                 case OpCode::OP_IMPORT: {
                     uint16_t pIdx = readU16(frame);
                     uint16_t aIdx = readU16(frame);
-                    const std::string& path = chunk.constants[pIdx].asString();
-                    const std::string& alias = chunk.constants[aIdx].asString();
-                    ModulePtr mod = bridgeInterp_.moduleLoader().loadModule(
-                        bridgeInterp_, path, span.filename, span);
+                    const std::string path = chunk.constants[pIdx].asString();
+                    const std::string alias = chunk.constants[aIdx].asString();
+                    Environment* env = frame.closure->moduleEnv ? frame.closure->moduleEnv.get() : bridgeInterp_.globals().get();
+                    ModulePtr mod = loadVmModule(path, span.filename, span);
                     std::string bindName = alias.empty() ? ModuleLoader::defaultAliasFor(path) : alias;
-                    bridgeInterp_.globals()->define(bindName, Value(mod), true, span, true);
+                    env->define(bindName, Value(mod), true, span, true);
                     break;
                 }
                 case OpCode::OP_EXPORT: {
                     uint16_t nameIdx = readU16(frame);
                     const std::string& name = chunk.constants[nameIdx].asString();
                     if (currentModule_) {
-                        currentModule_->exports[name] = bridgeInterp_.globals()->get(name, span);
+                        Environment* env = frame.closure->moduleEnv ? frame.closure->moduleEnv.get() : bridgeInterp_.globals().get();
+                        currentModule_->exports[name] = env->get(name, span);
                     }
                     break;
                 }

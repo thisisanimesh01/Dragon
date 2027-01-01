@@ -1,0 +1,10 @@
+// Supporting fixture module A: default parameters, closures, and module-local state
+let scale = 10
+
+export def format_tag(label, prefix = "MOD") {
+    return "[${prefix}] ${label} (scale=${scale})"
+}
+
+export def make_multiplier(factor = 2) {
+    return fn(x = 1) => x * factor + scale
+}

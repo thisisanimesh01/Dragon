@@ -1,0 +1,22 @@
+Test Case: 07_module_system.drn
+Status: PASS
+Expected Exit Code: 0
+Engine Parity: MATCH
+
+=== Tree-Walk Engine (--engine=tree) ===
+Exit Code: 0
+Output:
+[MOD] direct (scale=10)
+[APP] custom (scale=10)
+default closure: 12, 20
+[PIPE] ok (scale=10) -> [13, 16, 19]
+main scale: 1
+
+=== Bytecode VM Engine (--engine=vm) ===
+Exit Code: 0
+Output:
+[MOD] direct (scale=10)
+[APP] custom (scale=10)
+default closure: 12, 20
+[PIPE] ok (scale=10) -> [13, 16, 19]
+main scale: 1
