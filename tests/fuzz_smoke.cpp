@@ -261,6 +261,56 @@ int main() {
         }
     }
 
-    std::cout << "Dragon fuzz smoke suite passed (12,500 deterministic seed iterations, 0 crashes).\n";
+    // 7. Additional stress fuzzing on arithmetic/comparison/call-depth fast paths (3,000 iterations)
+    for (int iter = 0; iter < 3000; ++iter) {
+        int64_t a = static_cast<int64_t>((rng() % 2001)) - 1000;
+        int64_t b = static_cast<int64_t>((rng() % 201)) - 100;
+        const char* op = ops[rng() % 11];
+        std::string src =
+            "def step(x, y) {\n"
+            "    let acc = 0\n"
+            "    try {\n"
+            "        acc = (x " + std::string(op) + " y)\n"
+            "    } catch e {\n"
+            "        return e[\"type\"]\n"
+            "    }\n"
+            "    return acc\n"
+            "}\n"
+            "say step(" + std::to_string(a) + ", " + std::to_string(b) + ")\n";
+        auto runM = [&](bool useVm, bool& threw) -> std::string {
+            threw = false;
+            RuntimeConfig cfg;
+            cfg.maxSteps = 5000;
+            cfg.maxCallDepth = 32;
+            std::ostringstream oss;
+            auto* oldBuf = std::cout.rdbuf(oss.rdbuf());
+            try {
+                auto prog = parse(tokenize(src, "<m2_fuzz.drn>"));
+                SemanticAnalyzer sem;
+                sem.analyze(prog);
+                if (useVm) {
+                    BytecodeCompiler comp(OptimizationLevel::O1);
+                    DragonVM vm(cfg);
+                    vm.execute(comp.compile(prog, "<m2_fuzz.drn>"));
+                } else {
+                    Interpreter interp(cfg);
+                    interp.execute(prog);
+                }
+            } catch (const DragonError&) {
+                threw = true;
+            }
+            std::cout.rdbuf(oldBuf);
+            return oss.str();
+        };
+        bool tT = false, vT = false;
+        std::string tO = runM(false, tT);
+        std::string vO = runM(true, vT);
+        if (tT != vT || (!tT && tO != vO)) {
+            std::cerr << "M2 fast-path fuzz mismatch iter " << iter << "\n" << src << "\n";
+            return 1;
+        }
+    }
+
+    std::cout << "Dragon fuzz smoke suite passed (15,500 deterministic seed iterations, 0 crashes).\n";
     return 0;
 }

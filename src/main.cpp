@@ -192,8 +192,14 @@ int runSource(const std::string& source,
                 auto st = vm.gcStats();
                 std::cerr << "[GC] live=" << st.liveObjects
                           << " bytes=" << st.bytesAllocated
+                          << " peak_bytes=" << st.peakBytesAllocated
+                          << " allocs=" << st.totalAllocations
                           << " collections=" << st.totalCollections
-                          << " reclaimed=" << st.totalReclaimedObjects << "\n";
+                          << " reclaimed=" << st.totalReclaimedObjects
+                          << " steps=" << vm.stepsExecuted()
+                          << " calls=" << vm.callsExecuted()
+                          << " peak_stack=" << vm.peakStackSize()
+                          << " max_depth=" << vm.maxCallDepthSeen() << "\n";
             }
             return 0;
         }
@@ -544,8 +550,14 @@ int main(int argc, char* argv[]) {
                 auto st = vm.gcStats();
                 std::cerr << "[GC] live=" << st.liveObjects
                           << " bytes=" << st.bytesAllocated
+                          << " peak_bytes=" << st.peakBytesAllocated
+                          << " allocs=" << st.totalAllocations
                           << " collections=" << st.totalCollections
-                          << " reclaimed=" << st.totalReclaimedObjects << "\n";
+                          << " reclaimed=" << st.totalReclaimedObjects
+                          << " steps=" << vm.stepsExecuted()
+                          << " calls=" << vm.callsExecuted()
+                          << " peak_stack=" << vm.peakStackSize()
+                          << " max_depth=" << vm.maxCallDepthSeen() << "\n";
             }
             return 0;
         } catch (const dragon::DragonError& err) {

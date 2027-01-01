@@ -1756,6 +1756,74 @@ TEST_CASE(phase4_m1_bytecode_optimizer_passes_and_parity) {
     }
 }
 
+TEST_CASE(phase4_m2_vm_execution_and_gc_stress) {
+    // 1. In-place integer fast paths & overflow/div-by-zero checks across both -O0 and -O1
+    {
+        const std::string src =
+            "let acc = 0\n"
+            "let i = 0\n"
+            "while i < 2000 {\n"
+            "    acc += (i * 3 - 1) % 97\n"
+            "    if (i >= 100) && (i <= 105) { acc -= 1 }\n"
+            "    i += 1\n"
+            "}\n"
+            "say acc\n"
+            "say (10 / 3)\n"
+            "say (10 == 10)\n"
+            "say (10 != 11)\n"
+            "try { say (9223372036854775807 + 1) } catch e { say e[\"type\"] }\n"
+            "try { say (-9223372036854775807 - 1) - 1 } catch e2 { say e2[\"type\"] }\n"
+            "try { say (10 % 0) } catch e3 { say e3[\"type\"] }\n"
+            "try { say (10 / 0) } catch e4 { say e4[\"type\"] }\n";
+        std::string treeOut = runCode(src);
+        std::string vm0Out = runVmCode(src);
+        require(vm0Out == treeOut, "M2 fast-path arithmetic parity:\n" + treeOut + "\nvs\n" + vm0Out);
+    }
+
+    // 2. Deep recursion & instrumentation counters (callsExecuted, peakStackSize, maxCallDepthSeen, GcStats)
+    {
+        const std::string src =
+            "def countdown(n) {\n"
+            "    if n <= 0 { return 0 }\n"
+            "    return 1 + countdown(n - 1)\n"
+            "}\n"
+            "say countdown(120)\n";
+        Program prog = parse(tokenize(src, "<deep_m2.drn>"));
+        SemanticAnalyzer sem;
+        sem.analyze(prog);
+        BytecodeCompiler comp(OptimizationLevel::O1);
+        DragonVM vm;
+        vm.setOptimizationLevel(OptimizationLevel::O1);
+        std::ostringstream oss;
+        auto* oldBuf = std::cout.rdbuf(oss.rdbuf());
+        vm.execute(comp.compile(prog, "<deep_m2.drn>"));
+        std::cout.rdbuf(oldBuf);
+        require(oss.str() == "120\n", "deep countdown result");
+        require(vm.callsExecuted() == 121, "callsExecuted == 121");
+        require(vm.maxCallDepthSeen() >= 121, "maxCallDepthSeen >= 121");
+        require(vm.stepsExecuted() > 500, "stepsExecuted populated");
+        require(vm.gcStats().totalAllocations >= 1, "totalAllocations tracked");
+        require(vm.gcStats().peakBytesAllocated >= vm.gcStats().bytesAllocated, "peakBytesAllocated >= bytesAllocated");
+    }
+
+    // 3. Heavy closure allocation stress verifying GC tracking and no corruption
+    {
+        const std::string src =
+            "def make_fn(k) { return fn(x) => x + k }\n"
+            "let sum = 0\n"
+            "let i = 0\n"
+            "while i < 1500 {\n"
+            "    let f = make_fn(i)\n"
+            "    sum += f(1)\n"
+            "    i += 1\n"
+            "}\n"
+            "say sum\n";
+        std::string treeOut = runCode(src);
+        std::string vmOut = runVmCode(src);
+        require(vmOut == treeOut && treeOut == "1125750\n", "M2 GC closure stress parity: " + vmOut);
+    }
+}
+
 } // namespace
 
 int main() {

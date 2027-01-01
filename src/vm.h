@@ -72,6 +72,7 @@ public:
     Value execute(const BytecodeModule& mod);
     GcStats gcStats() const { return gc_.stats(); }
     size_t stepsExecuted() const { return steps_; }
+    size_t callsExecuted() const { return callsExecuted_; }
     size_t peakStackSize() const { return peakStack_; }
     size_t maxCallDepthSeen() const { return maxDepthSeen_; }
     const std::unordered_map<std::string, ModulePtr>& vmModuleCache() const { return vmModuleCache_; }
@@ -107,6 +108,7 @@ private:
     std::vector<std::vector<Value>> nativeArgRoots_;
 
     size_t steps_ = 0;
+    size_t callsExecuted_ = 0;
     size_t peakStack_ = 0;
     size_t maxDepthSeen_ = 0;
 

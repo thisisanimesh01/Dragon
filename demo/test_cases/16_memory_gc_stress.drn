@@ -1,0 +1,14 @@
+// Demo 16: Memory and GC stress (closure and container allocation churn)
+def make_adder(base) {
+    return fn(x) => base + x
+}
+
+let total = 0
+let i = 0
+while i < 1000 {
+    let f = make_adder(i)
+    let box = [i, f(5), {"v": i}]
+    total += box[1]
+    i += 1
+}
+say "total: ${total}"

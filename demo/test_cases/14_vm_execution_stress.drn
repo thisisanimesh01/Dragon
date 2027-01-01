@@ -1,0 +1,10 @@
+// Demo 14: VM execution stress (integer fast-path arithmetic and loop dispatch)
+let acc = 0
+let i = 0
+while i < 10000 {
+    acc += (i * 3 - 1) % 97
+    i += 1
+}
+say "acc: ${acc}"
+say "div: ${100 / 7}, mod: ${100 % 7}"
+say "cmp: ${10 < 20}, ${20 >= 20}, ${5 != 6}"

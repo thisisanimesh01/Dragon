@@ -1,0 +1,25 @@
+Test Case: 14_vm_execution_stress.drn
+Status: PASS
+Expected Exit Code: 0
+Engine Parity: MATCH
+
+=== Tree-Walk Engine (--engine=tree) ===
+Exit Code: 0
+Output:
+acc: 479667
+div: 14, mod: 2
+cmp: true, true, true
+
+=== Bytecode VM Engine (--engine=vm -O0) ===
+Exit Code: 0
+Output:
+acc: 479667
+div: 14, mod: 2
+cmp: true, true, true
+
+=== Bytecode VM Engine (--engine=vm -O1) ===
+Exit Code: 0
+Output:
+acc: 479667
+div: 14, mod: 2
+cmp: true, true, true

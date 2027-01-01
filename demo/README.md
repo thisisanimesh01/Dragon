@@ -46,6 +46,9 @@ DRAGON_BIN=./build-debug/dragon ./demo/run.sh
 | [`test_cases/11_constant_folding.drn`](test_cases/11_constant_folding.drn) | [`results/11_constant_folding.txt`](results/11_constant_folding.txt) | Pure literal constant folding (`-O1`) with overflow and division-by-zero runtime error preservation. |
 | [`test_cases/12_control_flow_optimization.drn`](test_cases/12_control_flow_optimization.drn) | [`results/12_control_flow_optimization.txt`](results/12_control_flow_optimization.txt) | Conservative `const` propagation, constant-condition simplification, and dead-code elimination. |
 | [`test_cases/13_optimization_semantic_parity.drn`](test_cases/13_optimization_semantic_parity.drn) | [`results/13_optimization_semantic_parity.txt`](results/13_optimization_semantic_parity.txt) | 3-way semantic parity (`tree`, `vm -O0`, `vm -O1`) across peephole, boolean normalization, signed zero, mutables, and `try/catch/finally`. |
+| [`test_cases/14_vm_execution_stress.drn`](test_cases/14_vm_execution_stress.drn) | [`results/14_vm_execution_stress.txt`](results/14_vm_execution_stress.txt) | Bounded integer fast-path arithmetic and loop dispatch stress. |
+| [`test_cases/15_function_call_stress.drn`](test_cases/15_function_call_stress.drn) | [`results/15_function_call_stress.txt`](results/15_function_call_stress.txt) | Deep recursion (`sum_rec(100)`) and call-frame stress (`fib(18)`). |
+| [`test_cases/16_memory_gc_stress.drn`](test_cases/16_memory_gc_stress.drn) | [`results/16_memory_gc_stress.txt`](results/16_memory_gc_stress.txt) | Closure and container allocation churn under tracing GC. |
 
 ## Maintenance Rules
 

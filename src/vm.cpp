@@ -87,7 +87,10 @@ bool vmMulOverflow(int64_t a, int64_t b, int64_t& out) {
 } // namespace
 
 DragonVM::DragonVM(RuntimeConfig config)
-    : config_(std::move(config)), bridgeInterp_(config_) {}
+    : config_(std::move(config)), bridgeInterp_(config_) {
+    stack_.reserve(256);
+    frames_.reserve(64);
+}
 
 DragonVM::~DragonVM() {
     stack_.clear();
@@ -437,6 +440,7 @@ void DragonVM::callClosure(GcClosure* closure, uint8_t argCount, const SourceSpa
     }
 
     frames_.push_back(VmFrame{closure, 0, calleeSlot, VmFrame::PendingExitType::NONE, Value()});
+    callsExecuted_++;
     if (frames_.size() > maxDepthSeen_) {
         maxDepthSeen_ = frames_.size();
     }
@@ -571,7 +575,8 @@ Value DragonVM::runLoop(size_t targetFrameDepth) {
             continue;
         }
 
-        SourceSpan span = frame.ip < chunk.spans.size() ? chunk.spans[frame.ip] : SourceSpan{};
+        static const SourceSpan kEmptySpan{};
+        const SourceSpan& span = frame.ip < chunk.spans.size() ? chunk.spans[frame.ip] : kEmptySpan;
         steps_++;
         if (config_.maxSteps > 0 && steps_ > config_.maxSteps) {
             vmError(span, "Execution step budget (" + std::to_string(config_.maxSteps) + ") exceeded");
@@ -655,25 +660,129 @@ Value DragonVM::runLoop(size_t targetFrameDepth) {
                     pop();
                     break;
                 }
-                case OpCode::OP_ADD: { Value b = pop(); Value a = pop(); push(applyBinOp("+", a, b, span)); break; }
-                case OpCode::OP_SUB: { Value b = pop(); Value a = pop(); push(applyBinOp("-", a, b, span)); break; }
-                case OpCode::OP_MUL: { Value b = pop(); Value a = pop(); push(applyBinOp("*", a, b, span)); break; }
-                case OpCode::OP_DIV: { Value b = pop(); Value a = pop(); push(applyBinOp("/", a, b, span)); break; }
-                case OpCode::OP_MOD: { Value b = pop(); Value a = pop(); push(applyBinOp("%", a, b, span)); break; }
-                case OpCode::OP_EQ: { Value b = pop(); Value a = pop(); push(applyBinOp("==", a, b, span)); break; }
-                case OpCode::OP_NEQ: { Value b = pop(); Value a = pop(); push(applyBinOp("!=", a, b, span)); break; }
-                case OpCode::OP_LT: { Value b = pop(); Value a = pop(); push(applyBinOp("<", a, b, span)); break; }
-                case OpCode::OP_LE: { Value b = pop(); Value a = pop(); push(applyBinOp("<=", a, b, span)); break; }
-                case OpCode::OP_GT: { Value b = pop(); Value a = pop(); push(applyBinOp(">", a, b, span)); break; }
-                case OpCode::OP_GE: { Value b = pop(); Value a = pop(); push(applyBinOp(">=", a, b, span)); break; }
+                case OpCode::OP_ADD: {
+                    if (stack_.size() >= 2 && stack_[stack_.size() - 2].isInt() && stack_[stack_.size() - 1].isInt()) {
+                        int64_t a = stack_[stack_.size() - 2].asInt();
+                        int64_t b = stack_[stack_.size() - 1].asInt();
+                        int64_t out = 0;
+                        if (vmAddOverflow(a, b, out)) vmError(span, "Integer addition overflow");
+                        stack_[stack_.size() - 2].data = out;
+                        stack_.pop_back();
+                        break;
+                    }
+                    Value b = pop(); Value a = pop(); push(applyBinOp("+", a, b, span)); break;
+                }
+                case OpCode::OP_SUB: {
+                    if (stack_.size() >= 2 && stack_[stack_.size() - 2].isInt() && stack_[stack_.size() - 1].isInt()) {
+                        int64_t a = stack_[stack_.size() - 2].asInt();
+                        int64_t b = stack_[stack_.size() - 1].asInt();
+                        int64_t out = 0;
+                        if (vmSubOverflow(a, b, out)) vmError(span, "Integer subtraction overflow");
+                        stack_[stack_.size() - 2].data = out;
+                        stack_.pop_back();
+                        break;
+                    }
+                    Value b = pop(); Value a = pop(); push(applyBinOp("-", a, b, span)); break;
+                }
+                case OpCode::OP_MUL: {
+                    if (stack_.size() >= 2 && stack_[stack_.size() - 2].isInt() && stack_[stack_.size() - 1].isInt()) {
+                        int64_t a = stack_[stack_.size() - 2].asInt();
+                        int64_t b = stack_[stack_.size() - 1].asInt();
+                        int64_t out = 0;
+                        if (vmMulOverflow(a, b, out)) vmError(span, "Integer multiplication overflow");
+                        stack_[stack_.size() - 2].data = out;
+                        stack_.pop_back();
+                        break;
+                    }
+                    Value b = pop(); Value a = pop(); push(applyBinOp("*", a, b, span)); break;
+                }
+                case OpCode::OP_DIV: {
+                    if (stack_.size() >= 2 && stack_[stack_.size() - 2].isInt() && stack_[stack_.size() - 1].isInt()) {
+                        int64_t a = stack_[stack_.size() - 2].asInt();
+                        int64_t b = stack_[stack_.size() - 1].asInt();
+                        if (b == 0) vmError(span, "Division by zero");
+                        if (a == std::numeric_limits<int64_t>::min() && b == -1) vmError(span, "Integer division overflow");
+                        stack_[stack_.size() - 2].data = a / b;
+                        stack_.pop_back();
+                        break;
+                    }
+                    Value b = pop(); Value a = pop(); push(applyBinOp("/", a, b, span)); break;
+                }
+                case OpCode::OP_MOD: {
+                    if (stack_.size() >= 2 && stack_[stack_.size() - 2].isInt() && stack_[stack_.size() - 1].isInt()) {
+                        int64_t a = stack_[stack_.size() - 2].asInt();
+                        int64_t b = stack_[stack_.size() - 1].asInt();
+                        if (b == 0) vmError(span, "Modulo by zero");
+                        if (a == std::numeric_limits<int64_t>::min() && b == -1) vmError(span, "Integer modulo overflow");
+                        stack_[stack_.size() - 2].data = a % b;
+                        stack_.pop_back();
+                        break;
+                    }
+                    Value b = pop(); Value a = pop(); push(applyBinOp("%", a, b, span)); break;
+                }
+                case OpCode::OP_EQ: {
+                    if (stack_.size() >= 2 && stack_[stack_.size() - 2].isInt() && stack_[stack_.size() - 1].isInt()) {
+                        bool eq = stack_[stack_.size() - 2].asInt() == stack_[stack_.size() - 1].asInt();
+                        stack_[stack_.size() - 2].data = eq;
+                        stack_.pop_back();
+                        break;
+                    }
+                    Value b = pop(); Value a = pop(); push(applyBinOp("==", a, b, span)); break;
+                }
+                case OpCode::OP_NEQ: {
+                    if (stack_.size() >= 2 && stack_[stack_.size() - 2].isInt() && stack_[stack_.size() - 1].isInt()) {
+                        bool neq = stack_[stack_.size() - 2].asInt() != stack_[stack_.size() - 1].asInt();
+                        stack_[stack_.size() - 2].data = neq;
+                        stack_.pop_back();
+                        break;
+                    }
+                    Value b = pop(); Value a = pop(); push(applyBinOp("!=", a, b, span)); break;
+                }
+                case OpCode::OP_LT: {
+                    if (stack_.size() >= 2 && stack_[stack_.size() - 2].isInt() && stack_[stack_.size() - 1].isInt()) {
+                        bool r = stack_[stack_.size() - 2].asInt() < stack_[stack_.size() - 1].asInt();
+                        stack_[stack_.size() - 2].data = r;
+                        stack_.pop_back();
+                        break;
+                    }
+                    Value b = pop(); Value a = pop(); push(applyBinOp("<", a, b, span)); break;
+                }
+                case OpCode::OP_LE: {
+                    if (stack_.size() >= 2 && stack_[stack_.size() - 2].isInt() && stack_[stack_.size() - 1].isInt()) {
+                        bool r = stack_[stack_.size() - 2].asInt() <= stack_[stack_.size() - 1].asInt();
+                        stack_[stack_.size() - 2].data = r;
+                        stack_.pop_back();
+                        break;
+                    }
+                    Value b = pop(); Value a = pop(); push(applyBinOp("<=", a, b, span)); break;
+                }
+                case OpCode::OP_GT: {
+                    if (stack_.size() >= 2 && stack_[stack_.size() - 2].isInt() && stack_[stack_.size() - 1].isInt()) {
+                        bool r = stack_[stack_.size() - 2].asInt() > stack_[stack_.size() - 1].asInt();
+                        stack_[stack_.size() - 2].data = r;
+                        stack_.pop_back();
+                        break;
+                    }
+                    Value b = pop(); Value a = pop(); push(applyBinOp(">", a, b, span)); break;
+                }
+                case OpCode::OP_GE: {
+                    if (stack_.size() >= 2 && stack_[stack_.size() - 2].isInt() && stack_[stack_.size() - 1].isInt()) {
+                        bool r = stack_[stack_.size() - 2].asInt() >= stack_[stack_.size() - 1].asInt();
+                        stack_[stack_.size() - 2].data = r;
+                        stack_.pop_back();
+                        break;
+                    }
+                    Value b = pop(); Value a = pop(); push(applyBinOp(">=", a, b, span)); break;
+                }
                 case OpCode::OP_IN: { Value b = pop(); Value a = pop(); push(applyBinOp("in", a, b, span)); break; }
                 case OpCode::OP_NEG: {
-                    Value v = pop();
-                    if (v.isInt()) {
-                        if (v.asInt() == std::numeric_limits<int64_t>::min()) vmError(span, "Integer negation overflow");
-                        push(Value(-v.asInt()));
-                    } else if (v.isFloat()) {
-                        push(Value(-v.asFloat()));
+                    if (stack_.empty()) vmError(span, "VM operand stack underflow");
+                    Value& top = stack_.back();
+                    if (top.isInt()) {
+                        if (top.asInt() == std::numeric_limits<int64_t>::min()) vmError(span, "Integer negation overflow");
+                        top.data = -top.asInt();
+                    } else if (top.isFloat()) {
+                        top.data = -top.asFloat();
                     } else {
                         vmError(span, "Unary '-' requires a numeric operand");
                     }
