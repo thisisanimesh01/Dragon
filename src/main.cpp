@@ -52,6 +52,9 @@ void printHelp() {
               << "      --dump-ast <f>     Print AST for <f>\n"
               << "      --dump-bytecode <f> Disassemble compiled bytecode for <f>\n"
               << "      --engine=tree|vm   Select execution engine (default: tree)\n"
+              << "      -O0                Disable bytecode optimizations (default)\n"
+              << "      -O1                Enable safe baseline bytecode optimizations\n"
+              << "      --opt-stats        Print compiler optimization statistics to stderr\n"
               << "      --profile          Run VM with profiler summary\n"
               << "      --profile-json <f> Write profiler JSON report to <f>\n"
               << "      --gc-stats         Print GC statistics after VM execution\n"
@@ -145,7 +148,9 @@ int runSource(const std::string& source,
               bool dumpAstFlag,
               bool dumpBytecodeFlag,
               bool useVm,
-              bool printGcStats) {
+              bool printGcStats,
+              dragon::OptimizationLevel optLevel = dragon::OptimizationLevel::O0,
+              bool printOptStats = false) {
     try {
         auto tokens = dragon::tokenize(source, filename);
         if (dumpTokens) {
@@ -162,8 +167,11 @@ int runSource(const std::string& source,
             return 0;
         }
         if (dumpBytecodeFlag) {
-            dragon::BytecodeCompiler compiler;
+            dragon::BytecodeCompiler compiler(optLevel);
             auto mod = compiler.compile(program, filename);
+            if (printOptStats) {
+                std::cerr << dragon::formatOptimizationStats(compiler.stats(), optLevel);
+            }
             std::cout << dragon::disassembleModule(mod);
             return 0;
         }
@@ -172,9 +180,13 @@ int runSource(const std::string& source,
         }
 
         if (useVm) {
-            dragon::BytecodeCompiler compiler;
+            dragon::BytecodeCompiler compiler(optLevel);
             auto mod = compiler.compile(program, filename);
+            if (printOptStats) {
+                std::cerr << dragon::formatOptimizationStats(compiler.stats(), optLevel);
+            }
             dragon::DragonVM vm(runtimeConfig);
+            vm.setOptimizationLevel(optLevel);
             vm.execute(mod);
             if (printGcStats) {
                 auto st = vm.gcStats();
@@ -384,6 +396,8 @@ int main(int argc, char* argv[]) {
     bool dumpBytecodeFlag = false;
     bool useVm = false;
     bool printGcStats = false;
+    bool printOptStats = false;
+    dragon::OptimizationLevel optLevel = dragon::OptimizationLevel::O0;
     bool profileFlag = false;
     std::string profileJsonPath;
     size_t maxDepth = 256;
@@ -426,6 +440,18 @@ int main(int argc, char* argv[]) {
         }
         if (arg == "--engine=tree") {
             useVm = false;
+            continue;
+        }
+        if (arg == "-O0") {
+            optLevel = dragon::OptimizationLevel::O0;
+            continue;
+        }
+        if (arg == "-O1") {
+            optLevel = dragon::OptimizationLevel::O1;
+            continue;
+        }
+        if (arg == "--opt-stats") {
+            printOptStats = true;
             continue;
         }
         if (arg == "--gc-stats") {
@@ -544,5 +570,5 @@ int main(int argc, char* argv[]) {
     }
 
     return runSource(source, targetFile, maxDepth, runtimeConfig, checkOnly, dumpTokens,
-                     dumpAstFlag, dumpBytecodeFlag, useVm, printGcStats);
+                     dumpAstFlag, dumpBytecodeFlag, useVm, printGcStats, optLevel, printOptStats);
 }

@@ -1,0 +1,20 @@
+// Demo 11: Constant folding for arithmetic, unary, string, and boolean literals
+say (2 + 3 * 4)
+say (100 - 25 * 2)
+say (-(-42))
+say (!false)
+say ("dra" + "gon")
+say (10 > 3)
+say (true == false)
+
+// Overflow and division by zero remain runtime errors (never folded)
+try {
+    say (9223372036854775807 + 1)
+} catch e {
+    say "overflow: ${e["type"]}"
+}
+try {
+    say (10 / 0)
+} catch e2 {
+    say "div0: ${e2["type"]}"
+}

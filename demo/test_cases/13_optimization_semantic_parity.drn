@@ -1,0 +1,36 @@
+// Demo 13: Optimization semantic parity (peephole, booleans, signed zero, mutables, try/finally)
+123
+true
+null
+
+def check(a, b) {
+    return (!(!(a < b))) && (b > 0)
+}
+
+say "check(2,5): ${check(2, 5)}"
+say "check(5,2): ${check(5, 2)}"
+
+let xs = [1, 2]
+let ys = [1, 2]
+push(xs, 3)
+say "len(xs)=${len(xs)}, len(ys)=${len(ys)}"
+
+let pos0 = 0.0
+let neg0 = -0.0
+say "0.0 == -0.0: ${pos0 == neg0}, str: ${str(pos0)}, ${str(neg0)}"
+
+def guarded(flag) {
+    try {
+        if flag {
+            throw "boom"
+        }
+        return "ok"
+    } catch e {
+        return "caught:${e}"
+    } finally {
+        say "finally:${flag}"
+    }
+}
+
+say guarded(false)
+say guarded(true)

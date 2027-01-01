@@ -10,7 +10,14 @@ IDs: 101, 102, 103
 [P1] Harden Runtime
 [P1] Build Bytecode VM
 
-=== Bytecode VM Engine (--engine=vm) ===
+=== Bytecode VM Engine (--engine=vm -O0) ===
+Exit Code: 0
+Output:
+IDs: 101, 102, 103
+[P1] Harden Runtime
+[P1] Build Bytecode VM
+
+=== Bytecode VM Engine (--engine=vm -O1) ===
 Exit Code: 0
 Output:
 IDs: 101, 102, 103

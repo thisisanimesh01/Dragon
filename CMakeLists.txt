@@ -24,6 +24,7 @@ add_library(dragon_core STATIC
     src/gc.cpp
     src/bytecode.cpp
     src/compiler.cpp
+    src/optimizer.cpp
     src/vm.cpp
     src/pkg_manager.cpp
     src/devtools.cpp

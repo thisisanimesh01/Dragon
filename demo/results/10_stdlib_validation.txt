@@ -13,7 +13,17 @@ json n=3, path=demo/app.drn
 rand_int=1
 stdlib_validation_ok
 
-=== Bytecode VM Engine (--engine=vm) ===
+=== Bytecode VM Engine (--engine=vm -O0) ===
+Exit Code: 0
+Output:
+sorted: [1, 2, 3, 4, 5]
+reversed: [3, 2, 1]
+doubled: [2, 4, 6]
+json n=3, path=demo/app.drn
+rand_int=1
+stdlib_validation_ok
+
+=== Bytecode VM Engine (--engine=vm -O1) ===
 Exit Code: 0
 Output:
 sorted: [1, 2, 3, 4, 5]

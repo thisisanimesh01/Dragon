@@ -12,7 +12,16 @@ bool equality: true, true
 re-entrant throw caught: callback_abort
 re-entrant runtime error caught: runtime - Division by zero
 
-=== Bytecode VM Engine (--engine=vm) ===
+=== Bytecode VM Engine (--engine=vm -O0) ===
+Exit Code: 0
+Output:
+logical &&: false, true
+logical ||: true, true
+bool equality: true, true
+re-entrant throw caught: callback_abort
+re-entrant runtime error caught: runtime - Division by zero
+
+=== Bytecode VM Engine (--engine=vm -O1) ===
 Exit Code: 0
 Output:
 logical &&: false, true

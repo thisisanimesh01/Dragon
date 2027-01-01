@@ -43,6 +43,9 @@ DRAGON_BIN=./build-debug/dragon ./demo/run.sh
 | [`test_cases/08_numeric_boundaries.drn`](test_cases/08_numeric_boundaries.drn) | [`results/08_numeric_boundaries.txt`](results/08_numeric_boundaries.txt) | Exact `int64_t`/`float` comparison, `NaN` ordering, `int64` overflow catching, `floor`/`ceil`/`abs`. |
 | [`test_cases/09_gc_and_container_stress.drn`](test_cases/09_gc_and_container_stress.drn) | [`results/09_gc_and_container_stress.txt`](results/09_gc_and_container_stress.txt) | Allocation-heavy closure/container stress and cyclic container rejection. |
 | [`test_cases/10_stdlib_validation.drn`](test_cases/10_stdlib_validation.drn) | [`results/10_stdlib_validation.txt`](results/10_stdlib_validation.txt) | Standard library validation across `std/math`, `std/strings`, `std/collections`, `std/json`, `std/path`, `std/random`, `std/testing`, and `std/io`. |
+| [`test_cases/11_constant_folding.drn`](test_cases/11_constant_folding.drn) | [`results/11_constant_folding.txt`](results/11_constant_folding.txt) | Pure literal constant folding (`-O1`) with overflow and division-by-zero runtime error preservation. |
+| [`test_cases/12_control_flow_optimization.drn`](test_cases/12_control_flow_optimization.drn) | [`results/12_control_flow_optimization.txt`](results/12_control_flow_optimization.txt) | Conservative `const` propagation, constant-condition simplification, and dead-code elimination. |
+| [`test_cases/13_optimization_semantic_parity.drn`](test_cases/13_optimization_semantic_parity.drn) | [`results/13_optimization_semantic_parity.txt`](results/13_optimization_semantic_parity.txt) | 3-way semantic parity (`tree`, `vm -O0`, `vm -O1`) across peephole, boolean normalization, signed zero, mutables, and `try/catch/finally`. |
 
 ## Maintenance Rules
 

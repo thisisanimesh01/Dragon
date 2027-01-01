@@ -117,3 +117,13 @@ When running with `--engine=vm`, `OP_IMPORT` routes `std/*` imports through the 
 - **Explicit Module Ownership**: Each `GcClosure` stores a stable `const BytecodeModule*` (`module`) and `std::shared_ptr<Environment>` (`moduleEnv`), eliminating any dependency on `loadedModules_.back()`. Default-parameter thunks, nested `OP_CLOSURE`s, and `OP_STRUCT` methods inherit their parent's `module` and `moduleEnv`.
 - **Module-Local Globals**: Each imported `.drn` module executes in its own `Environment` chained to the shared builtins root, preventing top-level global collisions across modules while keeping `vmModuleEnvs_` rooted for `GcHeap` mark-and-sweep collection.
 - **Caching & Failure Recovery**: `DragonVM::loadVmModule` reuses `ModuleLoader::resolvePath` for canonical path containment (`--sandbox-root`) and search paths, detects circular imports via `vmLoadingStack_`, and commits to `vmModuleCache_` only after module initialization succeeds. Failed imports roll back transient module/environment state cleanly.
+
+## 7. Bytecode Optimization Pipeline (`-O0` / `-O1`)
+
+Implemented in `src/optimizer.h`, `src/optimizer.cpp`, and `src/compiler.cpp`:
+
+- **`-O0` (default)**: Reference unoptimized bytecode (all optimization passes disabled, still verified by `verifyBytecodeModule`).
+- **`-O1` (opt-in safe baseline)**:
+  - **Front-End Passes**: Pure literal constant folding (overflow-checked `int64_t`, `string`, `bool`, unary `-`/`+`/`!`; never folds division by zero, `INT64_MIN` negation/division, or unsafe floats), conservative constant propagation for proven immutable literal `const` locals, and constant-condition control-flow simplification (`if true/false`, `while false`).
+  - **Post-Compile Passes (`optimizeBytecodeModule`)**: Dead-code elimination after unconditional terminators, safe peephole & redundant stack-op elimination (`push; OP_POP`, `OP_TRUE/FALSE; OP_NOT`, redundant `OP_NOT; OP_NOT` on boolean producers), forward jump threading & zero-offset jump removal, and bitwise-exact constant-pool deduplication & compaction (preserving `-0.0 != +0.0` and `NaN`).
+  - **Integrity Guarantee**: All jump offsets, `OP_LOOP` offsets, `OP_PUSH_TRY` handler IPs, source spans, and constant indices are remapped, followed by mandatory `verifyBytecodeModule`. Optional `--opt-stats` writes instruction/constant counts and timing to `stderr`.

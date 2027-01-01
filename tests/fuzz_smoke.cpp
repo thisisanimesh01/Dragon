@@ -204,6 +204,63 @@ int main() {
         }
     }
 
-    std::cout << "Dragon fuzz smoke suite passed (10,500 deterministic seed iterations, 0 crashes).\n";
+    // 6. Targeted -O0 vs -O1 vs Tree-Walk optimization-equivalence fuzzing (2,000 iterations)
+    for (int iter = 0; iter < 2000; ++iter) {
+        int64_t a = static_cast<int64_t>((rng() % 201)) - 100;
+        int64_t b = static_cast<int64_t>((rng() % 21)) - 10;
+        const char* op = ops[rng() % 11];
+        std::string cond = (rng() % 2 == 0) ? "true" : "false";
+        std::string src =
+            "def f() {\n"
+            "    const K = " + std::to_string(a) + "\n"
+            "    if " + cond + " {\n"
+            "        try { return K " + std::string(op) + " (" + std::to_string(b) + ") } catch e { return e[\"type\"] }\n"
+            "    } else {\n"
+            "        return (" + std::to_string(a) + " + " + std::to_string(b) + ")\n"
+            "    }\n"
+            "    return 99999\n"
+            "}\n"
+            "say f()\n"
+            "say (!(!(" + std::to_string(a) + " < " + std::to_string(b) + ")))\n";
+
+        auto runMode = [&](int mode, bool& threw) -> std::string {
+            threw = false;
+            RuntimeConfig cfg;
+            cfg.maxSteps = 5000;
+            cfg.maxCallDepth = 32;
+            std::ostringstream oss;
+            auto* oldBuf = std::cout.rdbuf(oss.rdbuf());
+            try {
+                auto prog = parse(tokenize(src, "<opt_fuzz.drn>"));
+                SemanticAnalyzer sem;
+                sem.analyze(prog);
+                if (mode == 0) {
+                    Interpreter interp(cfg);
+                    interp.execute(prog);
+                } else {
+                    auto lvl = (mode == 2) ? OptimizationLevel::O1 : OptimizationLevel::O0;
+                    BytecodeCompiler comp(lvl);
+                    DragonVM vm(cfg);
+                    vm.setOptimizationLevel(lvl);
+                    vm.execute(comp.compile(prog, "<opt_fuzz.drn>"));
+                }
+            } catch (const DragonError&) {
+                threw = true;
+            }
+            std::cout.rdbuf(oldBuf);
+            return oss.str();
+        };
+
+        bool t0 = false, t1 = false, t2 = false;
+        std::string o0 = runMode(0, t0);
+        std::string o1 = runMode(1, t1);
+        std::string o2 = runMode(2, t2);
+        if (t0 != t1 || t0 != t2 || (!t0 && (o0 != o1 || o0 != o2))) {
+            std::cerr << "Opt equivalence fuzz mismatch on iter " << iter << "\n" << src << "\n";
+            return 1;
+        }
+    }
+
+    std::cout << "Dragon fuzz smoke suite passed (12,500 deterministic seed iterations, 0 crashes).\n";
     return 0;
 }

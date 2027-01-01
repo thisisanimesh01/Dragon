@@ -3,12 +3,19 @@
 
 #include "ast.h"
 #include "bytecode.h"
+#include "optimizer.h"
 
 namespace dragon {
 
 class BytecodeCompiler {
 public:
+    explicit BytecodeCompiler(OptimizationLevel optLevel = OptimizationLevel::O0)
+        : optLevel_(optLevel) {}
+
     BytecodeModule compile(const Program& program, const std::string& moduleName = "<main>");
+    void setOptimizationLevel(OptimizationLevel level) { optLevel_ = level; }
+    OptimizationLevel optimizationLevel() const { return optLevel_; }
+    const OptimizationStats& stats() const { return stats_; }
 
 private:
     struct Local {
@@ -16,6 +23,8 @@ private:
         int depth = 0;
         bool isCaptured = false;
         bool isConst = false;
+        bool hasConstVal = false;
+        Value constVal;
     };
 
     struct LoopContext {
@@ -34,6 +43,8 @@ private:
         std::vector<const BlockStmt*> activeFinallyBlocks;
     };
 
+    OptimizationLevel optLevel_ = OptimizationLevel::O0;
+    OptimizationStats stats_;
     BytecodeModule module_;
     std::vector<FnState> states_;
 
@@ -63,6 +74,8 @@ private:
                          bool hasThis = false);
     void compileExpr(const Expr* expr);
     bool tryConstantFold(const Expr* expr);
+    bool tryEvalPureLiteral(const Expr* expr, Value& outVal) const;
+    void emitConstantValue(const Value& val, const SourceSpan& span);
 };
 
 } // namespace dragon

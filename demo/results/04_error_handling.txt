@@ -13,7 +13,17 @@ finally(-2)
 ok(8) -> 16
 finally(8)
 
-=== Bytecode VM Engine (--engine=vm) ===
+=== Bytecode VM Engine (--engine=vm -O0) ===
+Exit Code: 0
+Output:
+ok(5) -> 10
+finally(5)
+caught(-2) -> must be positive: -2
+finally(-2)
+ok(8) -> 16
+finally(8)
+
+=== Bytecode VM Engine (--engine=vm -O1) ===
 Exit Code: 0
 Output:
 ok(5) -> 10

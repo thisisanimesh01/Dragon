@@ -4,6 +4,7 @@
 #include "bytecode.h"
 #include "gc.h"
 #include "interpreter.h"
+#include "optimizer.h"
 #include <cstddef>
 #include <functional>
 #include <string>
@@ -82,9 +83,12 @@ public:
     using CallHook = std::function<void(const std::string& fnName, bool isEnter)>;
     void setStepHook(StepHook hook) { stepHook_ = std::move(hook); }
     void setCallHook(CallHook hook) { callHook_ = std::move(hook); }
+    void setOptimizationLevel(OptimizationLevel level) { optLevel_ = level; }
+    OptimizationLevel optimizationLevel() const { return optLevel_; }
 
 private:
     RuntimeConfig config_;
+    OptimizationLevel optLevel_ = OptimizationLevel::O0;
     GcHeap gc_;
     Interpreter bridgeInterp_; // provides shared globals, stdlib, and path/sandbox resolution
     std::vector<std::shared_ptr<const BytecodeModule>> loadedModules_;

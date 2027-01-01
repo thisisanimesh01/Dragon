@@ -9,7 +9,13 @@ Output:
 accumulated: 1494
 cycle rejected: Cyclic list reference is not allowed in push()
 
-=== Bytecode VM Engine (--engine=vm) ===
+=== Bytecode VM Engine (--engine=vm -O0) ===
+Exit Code: 0
+Output:
+accumulated: 1494
+cycle rejected: Cyclic list reference is not allowed in push()
+
+=== Bytecode VM Engine (--engine=vm -O1) ===
 Exit Code: 0
 Output:
 accumulated: 1494
