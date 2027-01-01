@@ -49,6 +49,9 @@ DRAGON_BIN=./build-debug/dragon ./demo/run.sh
 | [`test_cases/14_vm_execution_stress.drn`](test_cases/14_vm_execution_stress.drn) | [`results/14_vm_execution_stress.txt`](results/14_vm_execution_stress.txt) | Bounded integer fast-path arithmetic and loop dispatch stress. |
 | [`test_cases/15_function_call_stress.drn`](test_cases/15_function_call_stress.drn) | [`results/15_function_call_stress.txt`](results/15_function_call_stress.txt) | Deep recursion (`sum_rec(100)`) and call-frame stress (`fib(18)`). |
 | [`test_cases/16_memory_gc_stress.drn`](test_cases/16_memory_gc_stress.drn) | [`results/16_memory_gc_stress.txt`](results/16_memory_gc_stress.txt) | Closure and container allocation churn under tracing GC. |
+| [`test_cases/17_mixed_type_fast_paths.drn`](test_cases/17_mixed_type_fast_paths.drn) | [`results/17_mixed_type_fast_paths.txt`](results/17_mixed_type_fast_paths.txt) | Mixed-type fallback paths for VM integer fast paths (`float`, `string`, `list`, `NaN`, signed zero, runtime errors). |
+| [`test_cases/18_performance_workloads.drn`](test_cases/18_performance_workloads.drn) | [`results/18_performance_workloads.txt`](results/18_performance_workloads.txt) | Representative bounded loop, recursion, and list workloads. |
+| [`test_cases/19_memory_lifetime_validation.drn`](test_cases/19_memory_lifetime_validation.drn) | [`results/19_memory_lifetime_validation.txt`](results/19_memory_lifetime_validation.txt) | Closure capture lifetime, default parameter args, and mutable container isolation. |
 
 ## Maintenance Rules
 

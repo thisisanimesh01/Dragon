@@ -311,6 +311,60 @@ int main() {
         }
     }
 
-    std::cout << "Dragon fuzz smoke suite passed (15,500 deterministic seed iterations, 0 crashes).\n";
+    // 8. Mixed-type & boundary 3-way differential fuzzing (5,000 iterations)
+    for (int iter = 0; iter < 5000; ++iter) {
+        int kind = static_cast<int>(rng() % 3);
+        std::string lhs, rhs;
+        if (kind == 0) {
+            lhs = std::to_string(static_cast<int64_t>(rng() % 2001) - 1000);
+            rhs = std::to_string(static_cast<double>(static_cast<int64_t>(rng() % 201) - 100) / 2.0);
+        } else if (kind == 1) {
+            lhs = std::to_string(static_cast<int64_t>(rng() % 2001) - 1000);
+            rhs = std::to_string(static_cast<int64_t>(rng() % 21) - 10);
+        } else {
+            lhs = "\"a\"";
+            rhs = "\"b\"";
+        }
+        const char* op = ops[rng() % 11];
+        std::string src =
+            "try { say ((" + lhs + ") " + std::string(op) + " (" + rhs + ")) } catch e { say e[\"type\"] }\n";
+        auto run3 = [&](int mode, bool& threw) -> std::string {
+            threw = false;
+            RuntimeConfig cfg;
+            cfg.maxSteps = 5000;
+            cfg.maxCallDepth = 32;
+            std::ostringstream oss;
+            auto* oldBuf = std::cout.rdbuf(oss.rdbuf());
+            try {
+                auto prog = parse(tokenize(src, "<m3_fuzz.drn>"));
+                SemanticAnalyzer sem;
+                sem.analyze(prog);
+                if (mode == 0) {
+                    Interpreter interp(cfg);
+                    interp.execute(prog);
+                } else {
+                    auto lvl = (mode == 2) ? OptimizationLevel::O1 : OptimizationLevel::O0;
+                    BytecodeCompiler comp(lvl);
+                    DragonVM vm(cfg);
+                    vm.setOptimizationLevel(lvl);
+                    vm.execute(comp.compile(prog, "<m3_fuzz.drn>"));
+                }
+            } catch (const DragonError&) {
+                threw = true;
+            }
+            std::cout.rdbuf(oldBuf);
+            return oss.str();
+        };
+        bool t0 = false, t1 = false, t2 = false;
+        std::string o0 = run3(0, t0);
+        std::string o1 = run3(1, t1);
+        std::string o2 = run3(2, t2);
+        if (t0 != t1 || t0 != t2 || (!t0 && (o0 != o1 || o0 != o2))) {
+            std::cerr << "M3 mixed-type fuzz mismatch iter " << iter << "\n" << src << "\n";
+            return 1;
+        }
+    }
+
+    std::cout << "Dragon fuzz smoke suite passed (20,500 deterministic seed iterations, 0 crashes).\n";
     return 0;
 }

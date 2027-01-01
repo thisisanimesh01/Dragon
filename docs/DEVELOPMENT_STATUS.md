@@ -36,6 +36,9 @@
 | Phase 3 M2 | VM Module System Hardening | DONE | PR #15 merged; VM-native local `.drn` modules, explicit ownership |
 | Phase 3 M3 | Reliability & Stable-Release Acceptance | DONE | PR #17 merged (`b8aff13`); 84.0% L / 47.7% B, 10,500-iter fuzz/differential, 10/10 demos |
 | Release | Dragon `v0.2.0` Finalization | DONE | Version declarations finalized, source release prepared (no precompiled binaries) |
+| Phase 4 M1 | Bytecode Compiler Optimization | DONE | PR #21 merged (`abbd0e4`); `-O0`/`-O1` pipeline, `--opt-stats`, 12.5k fuzz |
+| Phase 4 M2 | VM Execution & Memory Optimization | DONE | PR #23 merged (`bc64a96`); zero-copy spans, in-place `int64` fast paths, 2x–3.9x speedups |
+| Phase 4 M3 | Performance Benchmarking & Acceptance | DONE | `v0.2.0` vs current matrix, peak RSS, 20.5k fuzz, fast-path coverage, 19 demos |
 
 ## v0.2.0 Release Readiness Checklist
 
