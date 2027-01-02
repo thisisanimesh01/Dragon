@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased (Phase 6 M2 — Professional VS Code Extension & IDE Acceptance)
+- **Modular VS Code Extension (`editors/vscode/src/`)**: Organized into `config.js`, `logger.js`, `discovery.js`, `lspClient.js`, `runner.js`, and `commands.js` with clean activation/deactivation and zero external runtime dependencies.
+- **Executable Discovery & Safe Execution**: Added cross-platform `dragon` discovery (explicit setting, trusted workspace `build/`, `PATH`, Homebrew/system/Windows locations) with `--version` probing, non-shell `cp.spawn` runner (`--engine=tree`, `--engine=vm -O0`, `--engine=vm -O1`), `dragon.stopRun`, `dragon.checkInstallation`, `dragon.showVersion`, and `dragon.configureExecutable`.
+- **Full Phase 6 M1 LSP Client Integration**: Wired `initialized` handshake, `positionEncodings: ["utf-16"]`, incremental `didChange`, `didClose`, `didChangeWatchedFiles`, `$/cancelRequest` forwarding, crash-recovery auto-restart, and all 11 VS Code providers (`Completion`, `Hover`, `SignatureHelp`, `Definition`, `References`, `DocumentHighlight`, `DocumentSymbol`, `WorkspaceSymbol`, `SemanticTokens`, `Rename`/`prepareRename`, `CodeAction`).
+- **Workspace Trust & Language Support**: Enforced untrusted-workspace restrictions, blocked sensitive permission flags in `runtimeArgs`, redacted bearer tokens in logs, and enhanced `language-configuration.json`, `syntaxes/dragon.tmLanguage.json`, `snippets/dragon.json`, `icon.png`, `LICENSE`, and `package.json` (`0.4.0`).
+- **Verification**: Added `editors/vscode/test/unit.test.js` and real VS Code extension-host integration tests (`editors/vscode/test/suite/extension.test.js`, verified on VS Code `1.151.1` arm64), added LSP coverage regression tests in `tests/unit_tests.cpp`, and added demos `44`–`45`.
+
 ## Unreleased (Phase 6 M1 — Advanced Language Server Protocol)
 - **Static-Analysis LSP Engine (`src/lsp_analysis.h/cpp`)**: Added non-executing static analysis, lexical scope trees, symbol declaration/reference identity tracking, partial-parse token fallback for incomplete documents, UTF-8/UTF-16 position conversion (including non-BMP surrogate pairs and CRLF), and bounded workspace indexing (max 512 docs, 1 MiB/doc, depth 8, symlink-safe root containment, unsaved-buffer precedence).
 - **Authoritative Standard-Library Metadata (`src/stdlib_metadata.h/cpp`)**: Added shared metadata for all 21 standard-library modules and global builtins (signatures, return types, docs, permissions, limits) powering LSP completion, hover, signature help, and static arity/module diagnostics.

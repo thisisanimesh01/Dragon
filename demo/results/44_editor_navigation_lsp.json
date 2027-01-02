@@ -1,0 +1,235 @@
+{
+  "serverInfo": {
+    "name": "dragon-lsp",
+    "version": "0.4.0"
+  },
+  "diagnostics": [],
+  "documentSymbol": [
+    {
+      "name": "strings",
+      "kind": 2,
+      "range": {
+        "start": {
+          "line": 0,
+          "character": 0
+        },
+        "end": {
+          "line": 0,
+          "character": 31
+        }
+      },
+      "selectionRange": {
+        "start": {
+          "line": 0,
+          "character": 24
+        },
+        "end": {
+          "line": 0,
+          "character": 31
+        }
+      }
+    },
+    {
+      "name": "SymbolInfo",
+      "kind": 23,
+      "range": {
+        "start": {
+          "line": 2,
+          "character": 0
+        },
+        "end": {
+          "line": 2,
+          "character": 17
+        }
+      },
+      "selectionRange": {
+        "start": {
+          "line": 2,
+          "character": 7
+        },
+        "end": {
+          "line": 2,
+          "character": 17
+        }
+      },
+      "children": [
+        {
+          "name": "name",
+          "kind": 8,
+          "range": {
+            "start": {
+              "line": 2,
+              "character": 0
+            },
+            "end": {
+              "line": 2,
+              "character": 6
+            }
+          },
+          "selectionRange": {
+            "start": {
+              "line": 2,
+              "character": 20
+            },
+            "end": {
+              "line": 2,
+              "character": 24
+            }
+          }
+        },
+        {
+          "name": "kind",
+          "kind": 8,
+          "range": {
+            "start": {
+              "line": 2,
+              "character": 0
+            },
+            "end": {
+              "line": 2,
+              "character": 6
+            }
+          },
+          "selectionRange": {
+            "start": {
+              "line": 2,
+              "character": 26
+            },
+            "end": {
+              "line": 2,
+              "character": 30
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "format_symbol",
+      "detail": "(sym)",
+      "kind": 12,
+      "range": {
+        "start": {
+          "line": 4,
+          "character": 0
+        },
+        "end": {
+          "line": 4,
+          "character": 24
+        }
+      },
+      "selectionRange": {
+        "start": {
+          "line": 4,
+          "character": 4
+        },
+        "end": {
+          "line": 4,
+          "character": 17
+        }
+      }
+    },
+    {
+      "name": "sym",
+      "kind": 13,
+      "range": {
+        "start": {
+          "line": 4,
+          "character": 0
+        },
+        "end": {
+          "line": 4,
+          "character": 23
+        }
+      },
+      "selectionRange": {
+        "start": {
+          "line": 4,
+          "character": 18
+        },
+        "end": {
+          "line": 4,
+          "character": 21
+        }
+      }
+    },
+    {
+      "name": "s1",
+      "kind": 13,
+      "range": {
+        "start": {
+          "line": 8,
+          "character": 0
+        },
+        "end": {
+          "line": 8,
+          "character": 20
+        }
+      },
+      "selectionRange": {
+        "start": {
+          "line": 8,
+          "character": 4
+        },
+        "end": {
+          "line": 8,
+          "character": 6
+        }
+      }
+    },
+    {
+      "name": "s2",
+      "kind": 13,
+      "range": {
+        "start": {
+          "line": 9,
+          "character": 0
+        },
+        "end": {
+          "line": 9,
+          "character": 20
+        }
+      },
+      "selectionRange": {
+        "start": {
+          "line": 9,
+          "character": 4
+        },
+        "end": {
+          "line": 9,
+          "character": 6
+        }
+      }
+    }
+  ],
+  "hover": {
+    "contents": {
+      "kind": "markdown",
+      "value": "```dragon\ndef format_symbol(sym)\n```\nDragon Language Symbol"
+    },
+    "range": {
+      "start": {
+        "line": 10,
+        "character": 4
+      },
+      "end": {
+        "line": 10,
+        "character": 17
+      }
+    }
+  },
+  "definition": [
+    {
+      "uri": "file:///Users/animeshyadav/Desktop/project/dragon/demo/test_cases/44_editor_navigation.drn",
+      "range": {
+        "start": {
+          "line": 4,
+          "character": 4
+        },
+        "end": {
+          "line": 4,
+          "character": 17
+        }
+      }
+    }
+  ]
+}

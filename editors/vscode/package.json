@@ -1,22 +1,45 @@
 {
   "name": "dragon-language",
   "displayName": "Dragon Language",
-  "description": "Syntax highlighting, snippets, formatter, linter, and LSP support for the Dragon (.drn) programming language.",
-  "version": "0.2.0",
+  "description": "Professional language support, static-analysis LSP, syntax highlighting, snippets, formatter, linter, and safe execution for Dragon (.drn).",
+  "version": "0.4.0",
   "publisher": "dragon-lang",
   "license": "MIT",
+  "icon": "icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/thisisanimesh01/Dragon.git"
+  },
+  "homepage": "https://github.com/thisisanimesh01/Dragon#readme",
+  "bugs": {
+    "url": "https://github.com/thisisanimesh01/Dragon/issues"
+  },
+  "keywords": [
+    "dragon",
+    "drn",
+    "lsp",
+    "language-server",
+    "programming-language"
+  ],
   "engines": {
     "vscode": "^1.80.0"
   },
   "categories": [
     "Programming Languages",
     "Linters",
-    "Formatters"
+    "Formatters",
+    "Snippets"
   ],
   "activationEvents": [
     "onLanguage:dragon"
   ],
   "main": "./extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Syntax highlighting and snippets work in untrusted workspaces. Code execution, formatting, linting, and workspace-configured binaries are disabled until trust is granted."
+    }
+  },
   "contributes": {
     "languages": [
       {
@@ -40,23 +63,74 @@
       }
     ],
     "commands": [
-      { "command": "dragon.runFile", "title": "Dragon: Run File (Tree-Walk)" },
-      { "command": "dragon.runFileVm", "title": "Dragon: Run File (Bytecode VM)" },
-      { "command": "dragon.formatFile", "title": "Dragon: Format File" },
-      { "command": "dragon.lintFile", "title": "Dragon: Lint File" }
+      { "command": "dragon.runFile", "title": "Dragon: Run File (Default Engine)" },
+      { "command": "dragon.runFileTree", "title": "Dragon: Run File (Tree-Walk)" },
+      { "command": "dragon.runFileVm", "title": "Dragon: Run File (Bytecode VM -O0)" },
+      { "command": "dragon.runFileVmO1", "title": "Dragon: Run File (Bytecode VM -O1)" },
+      { "command": "dragon.stopRun", "title": "Dragon: Stop Running Program" },
+      { "command": "dragon.restartLanguageServer", "title": "Dragon: Restart Language Server" },
+      { "command": "dragon.formatFile", "title": "Dragon: Format Document" },
+      { "command": "dragon.lintFile", "title": "Dragon: Lint File" },
+      { "command": "dragon.checkInstallation", "title": "Dragon: Check Installation" },
+      { "command": "dragon.showVersion", "title": "Dragon: Show Runtime Version" },
+      { "command": "dragon.configureExecutable", "title": "Dragon: Configure Executable Path" },
+      { "command": "dragon.showOutput", "title": "Dragon: Show Language Server Output" }
     ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "dragon.runFile",
+          "when": "editorLangId == dragon",
+          "group": "navigation"
+        }
+      ]
+    },
     "configuration": {
       "title": "Dragon",
       "properties": {
         "dragon.executablePath": {
           "type": "string",
-          "default": "dragon",
-          "description": "Path to the dragon executable (on PATH or configured by user)."
+          "default": "",
+          "description": "Explicit path to the dragon executable. Leave empty for automatic discovery."
+        },
+        "dragon.execution.defaultEngine": {
+          "type": "string",
+          "enum": ["tree", "vm"],
+          "default": "tree",
+          "description": "Default Dragon execution engine."
+        },
+        "dragon.execution.optimizationLevel": {
+          "type": "string",
+          "enum": ["-O0", "-O1"],
+          "default": "-O0",
+          "description": "Bytecode optimization level when running with --engine=vm."
+        },
+        "dragon.execution.runtimeArgs": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "description": "Optional extra CLI flags passed when running Dragon files (sensitive permission flags are blocked)."
         },
         "dragon.lsp.enable": {
           "type": "boolean",
           "default": true,
           "description": "Enable Dragon Language Server Protocol client."
+        },
+        "dragon.diagnostics.enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable live LSP diagnostics for Dragon files."
+        },
+        "dragon.formatting.onSave": {
+          "type": "boolean",
+          "default": false,
+          "description": "Format Dragon files on save using 'dragon fmt --stdin'."
+        },
+        "dragon.logging.level": {
+          "type": "string",
+          "enum": ["error", "warn", "info", "debug"],
+          "default": "info",
+          "description": "Verbosity of Dragon extension output logging."
         }
       }
     }

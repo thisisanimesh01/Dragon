@@ -1,22 +1,62 @@
 {
+  "Let Variable": {
+    "prefix": "let",
+    "body": ["let ${1:name} = ${0:value}"],
+    "description": "Declare a mutable variable"
+  },
+  "Const Variable": {
+    "prefix": "const",
+    "body": ["const ${1:NAME} = ${0:value}"],
+    "description": "Declare a constant binding"
+  },
   "Function": {
     "prefix": "def",
     "body": ["def ${1:name}(${2:params}) {", "    ${0}", "}"],
     "description": "Define a Dragon function"
   },
+  "Export Function": {
+    "prefix": "edef",
+    "body": ["export def ${1:name}(${2:params}) {", "    ${0}", "}"],
+    "description": "Define an exported Dragon function"
+  },
+  "Lambda": {
+    "prefix": "fn",
+    "body": ["fn(${1:x}) { return ${0:x} }"],
+    "description": "Anonymous function expression"
+  },
   "Struct": {
     "prefix": "struct",
-    "body": ["struct ${1:Name} {", "    ${2:field}", "    def ${3:method}() {", "        ${0}", "    }", "}"],
+    "body": ["struct ${1:Name} { ${2:field} }"],
     "description": "Define a Dragon struct"
+  },
+  "Import Module": {
+    "prefix": "imp",
+    "body": ["import \"${1:std/math}\" as ${2:math}"],
+    "description": "Import a Dragon standard-library or local module"
+  },
+  "If Else": {
+    "prefix": "if",
+    "body": ["if ${1:condition} {", "    ${0}", "} else {", "    ", "}"],
+    "description": "If/else conditional block"
+  },
+  "While Loop": {
+    "prefix": "while",
+    "body": ["while ${1:condition} {", "    ${0}", "}"],
+    "description": "While loop"
+  },
+  "For In": {
+    "prefix": "for",
+    "body": ["for ${1:item} in ${2:iterable} {", "    ${0}", "}"],
+    "description": "For-in loop"
   },
   "Try Catch": {
     "prefix": "try",
     "body": ["try {", "    ${1}", "} catch ${2:err} {", "    ${0}", "}"],
     "description": "Try/Catch block"
   },
-  "For In": {
-    "prefix": "for",
-    "body": ["for ${1:item} in ${2:iterable} {", "    ${0}", "}"],
-    "description": "For-in loop"
+  "Say Output": {
+    "prefix": "say",
+    "body": ["say ${0}"],
+    "description": "Print output with say"
   }
 }

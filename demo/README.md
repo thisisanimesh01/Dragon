@@ -82,4 +82,6 @@ DRAGON_BIN=./build-debug/dragon ./demo/run.sh
 - `41_language_server_symbols.drn` – Struct/function/variable symbols & LSP symbol/hover/definition verification (`results/41_language_server_symbols_lsp.json`)
 - `42_module_navigation.drn` – Cross-file module import & export navigation via `dragon lsp` (`results/42_module_navigation_lsp.json`)
 - `43_standard_library_intelligence.drn` – Standard-library module intelligence (`std/math`, `std/strings`, `std/json`) via `dragon lsp` (`results/43_standard_library_intelligence_lsp.json`)
+- `44_editor_navigation.drn` – Struct/function navigation & LSP symbol/hover/definition verification (`results/44_editor_navigation_lsp.json`)
+- `45_editor_development_workflow.drn` – End-to-end editor workflow with `std/math` and `std/json` (`results/45_editor_development_workflow_lsp.json`)
 - Never fabricate results or conceal failing demonstrations; record actual outputs and exit codes.

@@ -1,0 +1,171 @@
+{
+  "serverInfo": {
+    "name": "dragon-lsp",
+    "version": "0.4.0"
+  },
+  "diagnostics": [],
+  "documentSymbol": [
+    {
+      "name": "math",
+      "kind": 2,
+      "range": {
+        "start": {
+          "line": 0,
+          "character": 0
+        },
+        "end": {
+          "line": 0,
+          "character": 25
+        }
+      },
+      "selectionRange": {
+        "start": {
+          "line": 0,
+          "character": 21
+        },
+        "end": {
+          "line": 0,
+          "character": 25
+        }
+      }
+    },
+    {
+      "name": "json",
+      "kind": 2,
+      "range": {
+        "start": {
+          "line": 1,
+          "character": 0
+        },
+        "end": {
+          "line": 1,
+          "character": 25
+        }
+      },
+      "selectionRange": {
+        "start": {
+          "line": 1,
+          "character": 21
+        },
+        "end": {
+          "line": 1,
+          "character": 25
+        }
+      }
+    },
+    {
+      "name": "hypotenuse",
+      "detail": "(a, b)",
+      "kind": 12,
+      "range": {
+        "start": {
+          "line": 3,
+          "character": 0
+        },
+        "end": {
+          "line": 3,
+          "character": 22
+        }
+      },
+      "selectionRange": {
+        "start": {
+          "line": 3,
+          "character": 4
+        },
+        "end": {
+          "line": 3,
+          "character": 14
+        }
+      }
+    },
+    {
+      "name": "a",
+      "kind": 13,
+      "range": {
+        "start": {
+          "line": 3,
+          "character": 0
+        },
+        "end": {
+          "line": 3,
+          "character": 21
+        }
+      },
+      "selectionRange": {
+        "start": {
+          "line": 3,
+          "character": 15
+        },
+        "end": {
+          "line": 3,
+          "character": 16
+        }
+      }
+    },
+    {
+      "name": "b",
+      "kind": 13,
+      "range": {
+        "start": {
+          "line": 3,
+          "character": 0
+        },
+        "end": {
+          "line": 3,
+          "character": 21
+        }
+      },
+      "selectionRange": {
+        "start": {
+          "line": 3,
+          "character": 18
+        },
+        "end": {
+          "line": 3,
+          "character": 19
+        }
+      }
+    },
+    {
+      "name": "h",
+      "kind": 13,
+      "range": {
+        "start": {
+          "line": 7,
+          "character": 0
+        },
+        "end": {
+          "line": 7,
+          "character": 19
+        }
+      },
+      "selectionRange": {
+        "start": {
+          "line": 7,
+          "character": 4
+        },
+        "end": {
+          "line": 7,
+          "character": 5
+        }
+      }
+    }
+  ],
+  "hover": {
+    "contents": {
+      "kind": "markdown",
+      "value": "```dragon\nsqrt(x) -> float\n```\nSquare root.\n\n- **Module:** `std/math` (stable)\n- **Permissions:** \n- **Limits:** "
+    },
+    "range": {
+      "start": {
+        "line": 4,
+        "character": 16
+      },
+      "end": {
+        "line": 4,
+        "character": 20
+      }
+    }
+  },
+  "definition": null
+}
