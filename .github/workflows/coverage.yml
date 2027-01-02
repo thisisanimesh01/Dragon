@@ -46,6 +46,7 @@ jobs:
           --root "$GITHUB_WORKSPACE"
           --filter '^src/'
           --gcov-executable gcov-13
+          --gcov-ignore-parse-errors=negative_hits.warn_once_per_file
           --xml-pretty
           --output build-coverage/coverage.xml
           --print-summary
