@@ -1,0 +1,18 @@
+// Demo 32: Parallel bounded computation & deep-copy mutation isolation (std/task)
+import "std/task" as task
+
+let ids = [
+    task.spawn("demo/fixtures/conc_workers.drn::sum_range", [1, 251]),
+    task.spawn("demo/fixtures/conc_workers.drn::sum_range", [251, 501]),
+    task.spawn("demo/fixtures/conc_workers.drn::sum_range", [501, 751]),
+    task.spawn("demo/fixtures/conc_workers.drn::sum_range", [751, 1001])
+]
+let parts = task.await_all(ids, 5000)
+let total = parts[0] + parts[1] + parts[2] + parts[3]
+say "parallel_sum=" + str(total)
+
+let original = [10, 20]
+let tIso = task.spawn("demo/fixtures/conc_workers.drn::append_isolated", [original, 30])
+let isolatedOut = task.await(tIso, 5000)
+say "caller_list=" + str(original)
+say "worker_list=" + str(isolatedOut)

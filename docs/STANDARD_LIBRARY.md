@@ -45,7 +45,7 @@ All built-in functions are registered in the global environment at interpreter s
 | `split` | `split(s, sep)` | Splits `s` by non-empty `sep` into a `list` of strings. | Runtime error if `sep` is empty or args are not strings. |
 | `join` | `join(list, sep)` | Joins elements of `list` (via `toString()`) with `sep`. | Runtime error if args are not `(list, string)`. |
 
-## Standard Library Modules (19 Modules)
+## Standard Library Modules (21 Modules)
 
 Import any standard library module using `import "std/<name>" as <alias>`.
 
@@ -119,3 +119,19 @@ Import any standard library module using `import "std/<name>" as <alias>`.
 - **Options**: `cwd` (sandbox-checked), `env` (`map`, sanitized minimal environment by default), `timeout_ms` (`1..60000`, default `5000`), `max_bytes` (`1..4 MiB`, default `1 MiB`).
 - **Returns**: `{"status": int, "stdout": string, "stderr": string, "timed_out": bool}`.
 - **Limitations**: Child processes have OS-level permissions and are not OS-sandboxed by Dragon; grandchildren spawned by a timed-out child may not be terminated on all platforms.
+
+### `std/task` (Experimental — Isolated Worker Pool & Cooperative Cancellation)
+- `spawn(entry, args) -> int`: Spawns a task running `entry` (`"<module_path>::<export_name>"`) in an isolated worker `Interpreter`/`DragonVM` with deep-copied `args` (`list`). Rejects closures/functions capturing interpreter state, cyclic structures, and nested `spawn` inside workers.
+- `await(task_id[, timeout_ms]) -> value`: Waits up to `timeout_ms` (`1..60000`, default `30000`) for completion; re-throws worker errors or cancellation. Timeout does **not** cancel the task.
+- `await_all(task_ids[, timeout_ms]) -> list<value>`: Waits for all tasks within the total deadline.
+- `status(task_id) -> string`: `"pending"`, `"running"`, `"completed"`, `"failed"`, or `"cancelled"`.
+- `cancel(task_id) -> bool`: Requests cooperative cancellation (immediate for `pending`; checked at interpreter/VM steps, `sleep_ms`, and `channel` waits for `running`).
+- `is_cancelled() -> bool`: Returns `true` if cancellation was requested for the current worker.
+- **Limits & Guarantees**: Max 4 pool workers, 256 total tasks, 128 pending tasks; inherits parent `RuntimePermissions` and `sandboxRoot` without escalation; worker `std/net`/`std/http`/`std/process` calls are synchronous on background workers and cancel cooperatively between bounded calls.
+
+### `std/channel` (Experimental — Bounded FIFO Message Passing)
+- `create(capacity) -> int`: Creates bounded channel (`1 <= capacity <= 4096`, max 256 channels).
+- `send(ch, value[, timeout_ms]) -> bool`, `try_send(ch, value) -> bool`
+- `receive(ch[, timeout_ms]) -> value`, `try_receive(ch) -> map` (`{"ok", "value", "closed"}`)
+- `close(ch) -> bool`, `is_closed(ch) -> bool`
+- **Transferable Values**: `null`, `bool`, `int`, `float`, `string`, and non-cyclic `list`/`map` of transferable values (max depth `64`, `100,000` nodes, `4 MiB`). Deep-copied on transfer so mutations are isolated.

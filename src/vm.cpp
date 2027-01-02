@@ -87,9 +87,22 @@ bool vmMulOverflow(int64_t a, int64_t b, int64_t& out) {
 } // namespace
 
 DragonVM::DragonVM(RuntimeConfig config)
-    : config_(std::move(config)), bridgeInterp_(config_) {
+    : config_(std::move(config)),
+      bridgeInterp_([&]() {
+          RuntimeConfig c = config_;
+          c.useVmEngine = true;
+          c.vmOptLevel = 0;
+          return c;
+      }()) {
+    config_.useVmEngine = true;
     stack_.reserve(256);
     frames_.reserve(64);
+}
+
+void DragonVM::setOptimizationLevel(OptimizationLevel level) {
+    optLevel_ = level;
+    config_.vmOptLevel = static_cast<int>(level);
+    bridgeInterp_.setVmOptLevel(static_cast<int>(level));
 }
 
 DragonVM::~DragonVM() {
@@ -462,6 +475,30 @@ Value DragonVM::invokeClosure(GcClosure* closure, const std::vector<Value>& args
     return runLoop(targetDepth);
 }
 
+Value DragonVM::callModuleExport(const std::string& modPath,
+                                 const std::string& exportName,
+                                 const std::vector<Value>& args,
+                                 const SourceSpan& span) {
+    ModulePtr mod;
+    if (modPath.rfind("std/", 0) == 0) {
+        mod = createStdlibModule(bridgeInterp_, modPath, span);
+    } else {
+        mod = loadVmModule(modPath, "", span);
+    }
+    auto it = mod->exports.find(exportName);
+    if (it == mod->exports.end()) {
+        vmError(span, "Module '" + modPath + "' does not export '" + exportName + "'");
+    }
+    if (!it->second.isCallable()) {
+        vmError(span, "Export '" + exportName + "' in '" + modPath + "' is not callable");
+    }
+    auto fn = it->second.asCallable();
+    if (args.size() < fn->minArity() || args.size() > fn->maxArity()) {
+        vmError(span, "Function '" + exportName + "' arity mismatch");
+    }
+    return fn->call(bridgeInterp_, args, span);
+}
+
 Value DragonVM::execute(const BytecodeModule& mod) {
     verifyBytecodeModule(mod);
     auto storedMod = std::make_shared<BytecodeModule>(mod);
@@ -577,6 +614,9 @@ Value DragonVM::runLoop(size_t targetFrameDepth) {
 
         static const SourceSpan kEmptySpan{};
         const SourceSpan& span = frame.ip < chunk.spans.size() ? chunk.spans[frame.ip] : kEmptySpan;
+        if (config_.cancelFlag && config_.cancelFlag->load(std::memory_order_relaxed)) {
+            vmError(span, "Task cancelled");
+        }
         steps_++;
         if (config_.maxSteps > 0 && steps_ > config_.maxSteps) {
             vmError(span, "Execution step budget (" + std::to_string(config_.maxSteps) + ") exceeded");

@@ -4,6 +4,7 @@
 #include "module_loader.h"
 #include "stdlib_data.h"
 #include "stdlib_system.h"
+#include "stdlib_concurrency.h"
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -332,7 +333,7 @@ void jsonStringifyImpl(const Value& v, std::ostringstream& oss, int depth,
 }
 
 std::mt19937_64& globalRng() {
-    static std::mt19937_64 rng(0x5A17D2A901ULL);
+    thread_local std::mt19937_64 rng(0x5A17D2A901ULL);
     return rng;
 }
 
@@ -348,6 +349,9 @@ ModulePtr createStdlibModule(Interpreter& interpreter,
         return mod;
     }
     if (populateSystemStdlibModule(interpreter, name, mod, span)) {
+        return mod;
+    }
+    if (populateConcurrencyStdlibModule(interpreter, name, mod, span)) {
         return mod;
     }
 

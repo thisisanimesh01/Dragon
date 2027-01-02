@@ -1,0 +1,7 @@
+// Demo 31: Structured task spawning, awaiting, and status inspection (std/task)
+import "std/task" as task
+
+let t = task.spawn("demo/fixtures/conc_workers.drn::sum_range", [1, 101])
+let result = task.await(t, 5000)
+say "sum_1_to_100=" + str(result)
+say "status=" + task.status(t)

@@ -5,6 +5,7 @@
 #include "environment.h"
 #include "module_loader.h"
 #include "value.h"
+#include <atomic>
 #include <cstddef>
 #include <memory>
 #include <string>
@@ -30,6 +31,11 @@ struct RuntimeConfig {
     std::string sandboxRoot;
     std::vector<std::string> modulePaths;
     RuntimePermissions permissions;
+    std::atomic<bool>* cancelFlag = nullptr;
+    std::shared_ptr<void> concurrencyState;
+    bool useVmEngine = false;
+    int vmOptLevel = 0;
+    size_t taskNestingDepth = 0;
 };
 
 class Interpreter {
@@ -43,6 +49,7 @@ public:
 
     const std::shared_ptr<Environment>& globals() const { return globals_; }
     const RuntimeConfig& config() const { return config_; }
+    void setVmOptLevel(int lvl) { config_.vmOptLevel = lvl; }
     ModuleLoader& moduleLoader() { return moduleLoader_; }
     const ModuleLoader& moduleLoader() const { return moduleLoader_; }
     std::shared_ptr<void>& netState() { return netState_; }

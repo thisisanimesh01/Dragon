@@ -1,0 +1,25 @@
+Test Case: 34_task_cancellation.drn
+Status: PASS
+Expected Exit Code: 0
+Engine Parity: MATCH
+
+=== Tree-Walk Engine (--engine=tree) ===
+Exit Code: 0
+Output:
+cancel_requested=true
+await_threw=true
+final_status=cancelled
+
+=== Bytecode VM Engine (--engine=vm -O0) ===
+Exit Code: 0
+Output:
+cancel_requested=true
+await_threw=true
+final_status=cancelled
+
+=== Bytecode VM Engine (--engine=vm -O1) ===
+Exit Code: 0
+Output:
+cancel_requested=true
+await_threw=true
+final_status=cancelled

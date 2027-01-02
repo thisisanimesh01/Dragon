@@ -1,0 +1,16 @@
+// Demo 33: Bounded FIFO channel message passing (std/channel, std/task)
+import "std/channel" as ch
+import "std/task" as task
+
+let c = ch.create(4)
+let t1 = task.spawn("demo/fixtures/conc_workers.drn::produce_items", [c, 1, 5])
+let t2 = task.spawn("demo/fixtures/conc_workers.drn::produce_items", [c, 6, 5])
+
+let total = 0
+for i in range(10) {
+    total = total + ch.receive(c, 5000)
+}
+task.await_all([t1, t2], 5000)
+ch.close(c)
+say "channel_sum=" + str(total)
+say "closed=" + str(ch.is_closed(c))

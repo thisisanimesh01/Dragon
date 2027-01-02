@@ -6,6 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(DRAGON_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+option(DRAGON_ENABLE_TSAN "Enable ThreadSanitizer" OFF)
 option(DRAGON_ENABLE_COVERAGE "Enable code coverage instrumentation" OFF)
 option(DRAGON_BUILD_TESTS "Build Dragon unit and integration tests" ON)
 
@@ -22,6 +23,7 @@ add_library(dragon_core STATIC
     src/stdlib_data.cpp
     src/stdlib_modules.cpp
     src/stdlib_system.cpp
+    src/stdlib_concurrency.cpp
     src/interpreter.cpp
     src/gc.cpp
     src/bytecode.cpp
@@ -56,6 +58,9 @@ endif()
 if(DRAGON_ENABLE_SANITIZERS AND NOT MSVC)
     target_compile_options(dragon_core PUBLIC -fsanitize=address,undefined -fno-omit-frame-pointer)
     target_link_options(dragon_core PUBLIC -fsanitize=address,undefined)
+elseif(DRAGON_ENABLE_TSAN AND NOT MSVC)
+    target_compile_options(dragon_core PUBLIC -fsanitize=thread -fno-omit-frame-pointer)
+    target_link_options(dragon_core PUBLIC -fsanitize=thread)
 endif()
 
 if(DRAGON_ENABLE_COVERAGE AND NOT MSVC)

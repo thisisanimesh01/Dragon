@@ -120,3 +120,4 @@ fn_expr        ::= 'fn' '(' param_list? ')' ( block_stmt | '=>' expression )
 - **Safety Limits & Exit Codes**:
   - `0`: Success, `1`: CLI/I/O error, `2`: Lexical error, `3`: Syntax error, `4`: Semantic error, `5`: Runtime error.
   - Limits (`--max-depth` in `1..1024`, `--max-steps`) are reliability guards, **not** an OS-level security sandbox.
+- **Concurrency & Isolation (Experimental)**: `std/task` executes `"module::export"` entries in isolated worker `Interpreter`/`DragonVM` instances with inherited `RuntimePermissions` and deep-copied transferable values (`null`, `bool`, `int`, `float`, `string`, non-cyclic `list`/`map`). Mutable AST, VM, GC, `Environment`, and closure objects are never shared across workers.

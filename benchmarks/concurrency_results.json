@@ -1,0 +1,132 @@
+{
+  "binary": "./build/dragon",
+  "git_sha": "4a596f4cd61fbfa9f7dc781f0577c21afbe1fc3c",
+  "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "machine": "arm64",
+  "build_flags": "Release (-O3 -DNDEBUG)",
+  "max_workers": 4,
+  "iterations": 5,
+  "warmup_runs": 1,
+  "workloads": {
+    "seq_compute_4x": {
+      "parameters": "4 x 8000-iter compute sequentially",
+      "tree": {
+        "median_ms": 246.53,
+        "min_ms": 194.74,
+        "max_ms": 253.0,
+        "stdev_ms": 24.56,
+        "peak_rss_kb": 7472.0
+      },
+      "vm_o0": {
+        "median_ms": 31.47,
+        "min_ms": 29.2,
+        "max_ms": 40.16,
+        "stdev_ms": 4.44,
+        "peak_rss_kb": 7536.0
+      },
+      "vm_o1": {
+        "median_ms": 28.14,
+        "min_ms": 27.5,
+        "max_ms": 29.68,
+        "stdev_ms": 1.0,
+        "peak_rss_kb": 7712.0
+      }
+    },
+    "conc_compute_4x": {
+      "parameters": "4 x 8000-iter compute across 4 workers",
+      "tree": {
+        "median_ms": 67.3,
+        "min_ms": 50.86,
+        "max_ms": 86.74,
+        "stdev_ms": 15.22,
+        "peak_rss_kb": 10208.0
+      },
+      "vm_o0": {
+        "median_ms": 32.82,
+        "min_ms": 31.98,
+        "max_ms": 36.42,
+        "stdev_ms": 2.01,
+        "peak_rss_kb": 9952.0
+      },
+      "vm_o1": {
+        "median_ms": 23.21,
+        "min_ms": 21.01,
+        "max_ms": 24.58,
+        "stdev_ms": 1.44,
+        "peak_rss_kb": 10960.0
+      }
+    },
+    "task_spawn_overhead_20": {
+      "parameters": "20 task.spawn + await_all (4-worker pool)",
+      "tree": {
+        "median_ms": 9.49,
+        "min_ms": 9.39,
+        "max_ms": 9.51,
+        "stdev_ms": 0.05,
+        "peak_rss_kb": 6320.0
+      },
+      "vm_o0": {
+        "median_ms": 8.73,
+        "min_ms": 8.31,
+        "max_ms": 9.33,
+        "stdev_ms": 0.37,
+        "peak_rss_kb": 6688.0
+      },
+      "vm_o1": {
+        "median_ms": 9.33,
+        "min_ms": 8.33,
+        "max_ms": 13.71,
+        "stdev_ms": 2.19,
+        "peak_rss_kb": 6832.0
+      }
+    },
+    "channel_throughput_200": {
+      "parameters": "200 msgs across 2 producers + 1 consumer (cap 32)",
+      "tree": {
+        "median_ms": 9.6,
+        "min_ms": 9.0,
+        "max_ms": 10.7,
+        "stdev_ms": 0.65,
+        "peak_rss_kb": 6864.0
+      },
+      "vm_o0": {
+        "median_ms": 11.21,
+        "min_ms": 9.07,
+        "max_ms": 11.83,
+        "stdev_ms": 1.11,
+        "peak_rss_kb": 7184.0
+      },
+      "vm_o1": {
+        "median_ms": 11.43,
+        "min_ms": 9.9,
+        "max_ms": 16.32,
+        "stdev_ms": 2.7,
+        "peak_rss_kb": 7456.0
+      }
+    },
+    "concurrent_local_http_8": {
+      "parameters": "8 concurrent local HTTP GETs across 4 workers",
+      "tree": {
+        "median_ms": 19.18,
+        "min_ms": 18.27,
+        "max_ms": 23.52,
+        "stdev_ms": 2.41,
+        "peak_rss_kb": 9392.0
+      },
+      "vm_o0": {
+        "median_ms": 25.99,
+        "min_ms": 24.2,
+        "max_ms": 40.98,
+        "stdev_ms": 7.04,
+        "peak_rss_kb": 9952.0
+      },
+      "vm_o1": {
+        "median_ms": 23.81,
+        "min_ms": 20.84,
+        "max_ms": 38.79,
+        "stdev_ms": 7.08,
+        "peak_rss_kb": 10304.0
+      }
+    }
+  }
+}

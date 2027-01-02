@@ -79,12 +79,16 @@ public:
 
     // Bridge for native higher-order functions (std/collections map/filter/reduce)
     Value invokeClosure(GcClosure* closure, const std::vector<Value>& args, const SourceSpan& span);
+    Value callModuleExport(const std::string& modPath,
+                           const std::string& exportName,
+                           const std::vector<Value>& args,
+                           const SourceSpan& span);
 
     using StepHook = std::function<bool(const SourceSpan&, const std::vector<VmFrame>&, const std::vector<Value>&)>;
     using CallHook = std::function<void(const std::string& fnName, bool isEnter)>;
     void setStepHook(StepHook hook) { stepHook_ = std::move(hook); }
     void setCallHook(CallHook hook) { callHook_ = std::move(hook); }
-    void setOptimizationLevel(OptimizationLevel level) { optLevel_ = level; }
+    void setOptimizationLevel(OptimizationLevel level);
     OptimizationLevel optimizationLevel() const { return optLevel_; }
 
 private:
