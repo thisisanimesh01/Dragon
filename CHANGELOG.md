@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased (Phase 5 M3 — Experimental Concurrency)
+- **Isolated Task & Channel Modules (21 modules total)**: Added experimental `std/task` (`spawn`, `await`, `await_all`, `status`, `cancel`, `is_cancelled`) and `std/channel` (`create`, `send`, `receive`, `try_send`, `try_receive`, `close`, `is_closed`) in `src/stdlib_concurrency.h/cpp`.
+- **Isolation & Safety**: Worker tasks execute `"module::export"` entries in isolated `Interpreter`/`DragonVM` instances with inherited `RuntimePermissions`, deep-copied transferable values (rejecting closures/cyclic/native handles), bounded 4-worker pool, cooperative cancellation, and `thread_local` RNG in `std/random`.
+- **Verification**: Added `phase5_m3_concurrency_task_and_channel`, expanded `fuzz_smoke` to 35,500 iterations, verified under ThreadSanitizer (`-DDRAGON_ENABLE_TSAN=ON`) and ASan+UBSan, added concurrency benchmarks (`benchmarks/run_concurrency_benchmarks.sh`), and added demos `31`–`35`.
+
 ## Unreleased (Phase 5 M2)
 - **Capability & Permission Model**: Added deny-by-default `RuntimePermissions` (`--allow-net`, `--allow-net-host`, `--allow-http`, `--allow-http-host`, `--allow-env`, `--allow-process`, `--allow-exec`, `--read-only-fs`, `--deny-fs`) enforced consistently across tree-walk and VM `-O0`/`-O1`.
 - **New Standard Library Modules (19 total)**: Added `std/net` (bounded synchronous TCP sockets & loopback listeners with RAII cleanup), `std/http` (bounded HTTP/HTTPS client via `libcurl`/`WinHTTP` with TLS verification & redirect permission checks), `std/system`, and `std/process` (non-shell child execution with timeout & output bounds) in `src/stdlib_system.h/cpp`.

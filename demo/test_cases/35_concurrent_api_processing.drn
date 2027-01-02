@@ -1,0 +1,22 @@
+// Demo 35: Concurrent local HTTP API fetches + CSV + statistics
+import "std/task" as task
+import "std/fs" as fs
+import "std/csv" as csv
+import "std/statistics" as st
+import "std/strings" as s
+
+let base = s.trim(fs.read_text("demo/fixtures/http_url.txt"))
+let ids = [
+    task.spawn("demo/fixtures/conc_workers.drn::fetch_body", [base + "/metrics.csv"]),
+    task.spawn("demo/fixtures/conc_workers.drn::fetch_body", [base + "/metrics.csv"])
+]
+let bodies = task.await_all(ids, 5000)
+let vals = []
+for body in bodies {
+    let rows = csv.parse_with_headers(body)
+    for r in rows {
+        push(vals, float(r["latency_ms"]))
+    }
+}
+say "total_samples=" + str(st.count(vals))
+say "mean=" + str(st.mean(vals))

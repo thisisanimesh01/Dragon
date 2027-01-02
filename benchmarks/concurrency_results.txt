@@ -1,0 +1,10 @@
+Dragon Phase 5 M3 Concurrency Benchmarks (Iterations: 5, Warm-up: 1, Max Workers: 4)
+Platform: macOS-27.2.1-arm64-arm-64bit-Mach-O (arm64) | Build: Release (-O3 -DNDEBUG) | Git SHA: 4a596f4cd61f
+
+Workload                    Tree (ms)  VM-O0 (ms)  VM-O1 (ms)   RSS (KB) Params
+------------------------------------------------------------------------------------------------------
+seq_compute_4x                 246.53       31.47       28.14       7712 4 x 8000-iter compute sequentially
+conc_compute_4x                 67.30       32.82       23.21      10960 4 x 8000-iter compute across 4 workers
+task_spawn_overhead_20           9.49        8.73        9.33       6832 20 task.spawn + await_all (4-worker pool)
+channel_throughput_200           9.60       11.21       11.43       7456 200 msgs across 2 producers + 1 consumer (cap 32)
+concurrent_local_http_8         19.18       25.99       23.81      10304 8 concurrent local HTTP GETs across 4 workers

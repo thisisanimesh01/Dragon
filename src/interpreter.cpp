@@ -286,6 +286,9 @@ void Interpreter::runtimeError(const SourceSpan& span, const std::string& messag
 }
 
 void Interpreter::countStep(const SourceSpan& span) {
+    if (config_.cancelFlag && config_.cancelFlag->load(std::memory_order_relaxed)) {
+        runtimeError(span, "Task cancelled");
+    }
     steps_++;
     if (config_.maxSteps > 0 && steps_ > config_.maxSteps) {
         runtimeError(span, "Execution step budget (" + std::to_string(config_.maxSteps) + ") exceeded");

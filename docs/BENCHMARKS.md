@@ -68,3 +68,19 @@ Executed on Apple MacBook Air M1 (`arm64`, 8 GB unified memory, `macOS-27.2.1`) 
 | `process_bounded_run` | 25.54 | 26.56 | 27.22 | 6,528 | 10 bounded `/bin/echo` spawns (no shell) |
 
 Raw results are stored in [benchmarks/system_results.json](file:///Users/animeshyadav/Desktop/project/dragon/benchmarks/system_results.json) and [benchmarks/system_results.txt](file:///Users/animeshyadav/Desktop/project/dragon/benchmarks/system_results.txt).
+
+---
+
+# Phase 5 M3 Concurrency Benchmarks
+
+Executed on Apple MacBook Air M1 (`arm64`, 8 GB unified memory, `macOS-27.2.1`) using `Release (-O3 -DNDEBUG)` via `./benchmarks/run_concurrency_benchmarks.sh` (1 warm-up, 5 measured iterations, max 4 workers, exact stdout parity verified across `--engine=tree`, `--engine=vm -O0`, and `--engine=vm -O1`).
+
+| Workload | Tree (ms) | VM `-O0` (ms) | VM `-O1` (ms) | Peak RSS (`-O1`, KiB) | Parameters |
+|---|---:|---:|---:|---:|---|
+| `seq_compute_4x` | 246.53 | 31.47 | 28.14 | 7,712 | 4 x 8000-iter compute sequentially |
+| `conc_compute_4x` | 67.30 | 32.82 | 23.21 | 10,960 | 4 x 8000-iter compute across 4 workers |
+| `task_spawn_overhead_20` | 9.49 | 8.73 | 9.33 | 6,832 | 20 task.spawn + await_all (4-worker pool) |
+| `channel_throughput_200` | 9.60 | 11.21 | 11.43 | 7,456 | 200 msgs across 2 producers + 1 consumer (cap 32) |
+| `concurrent_local_http_8` | 19.18 | 25.99 | 23.81 | 10,304 | 8 concurrent local HTTP GETs across 4 workers |
+
+Raw results are stored in [benchmarks/concurrency_results.json](file:///Users/animeshyadav/Desktop/project/dragon/benchmarks/concurrency_results.json) and [benchmarks/concurrency_results.txt](file:///Users/animeshyadav/Desktop/project/dragon/benchmarks/concurrency_results.txt).

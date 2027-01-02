@@ -1,0 +1,22 @@
+Test Case: 31_task_execution.drn
+Status: PASS
+Expected Exit Code: 0
+Engine Parity: MATCH
+
+=== Tree-Walk Engine (--engine=tree) ===
+Exit Code: 0
+Output:
+sum_1_to_100=5050
+status=completed
+
+=== Bytecode VM Engine (--engine=vm -O0) ===
+Exit Code: 0
+Output:
+sum_1_to_100=5050
+status=completed
+
+=== Bytecode VM Engine (--engine=vm -O1) ===
+Exit Code: 0
+Output:
+sum_1_to_100=5050
+status=completed

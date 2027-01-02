@@ -1192,11 +1192,19 @@ bool populateSystemStdlibModule(Interpreter& interpreter,
                           .count();
             return Value(static_cast<int64_t>(ns));
         });
-        addSysFn(mod, "sleep_ms", 1, 1, [](Interpreter&, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
+        addSysFn(mod, "sleep_ms", 1, 1, [](Interpreter& interp, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
             if (!args[0].isInt() || args[0].asInt() < 0 || args[0].asInt() > kMaxSleepMs) {
                 throw DragonError(ErrorCategory::Runtime, sp, "system.sleep_ms() expects int in 0..10000");
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds(args[0].asInt()));
+            int64_t remaining = args[0].asInt();
+            while (remaining > 0) {
+                if (interp.config().cancelFlag && interp.config().cancelFlag->load(std::memory_order_relaxed)) {
+                    throw DragonError(ErrorCategory::Runtime, sp, "Task cancelled");
+                }
+                int64_t chunk = std::min<int64_t>(remaining, 20);
+                std::this_thread::sleep_for(std::chrono::milliseconds(chunk));
+                remaining -= chunk;
+            }
             return Value();
         });
         addSysFn(mod, "env", 1, 1, [](Interpreter& interp, const std::vector<Value>& args, const SourceSpan& sp) -> Value {

@@ -1,0 +1,38 @@
+import "std/channel" as ch
+import "std/task" as task
+import "std/http" as http
+
+export def sum_range(start, stop) {
+    let acc = 0
+    for i in range(start, stop) {
+        acc = acc + i
+    }
+    return acc
+}
+
+export def append_isolated(xs, val) {
+    push(xs, val)
+    return xs
+}
+
+export def produce_items(c, start, count) {
+    for i in range(start, start + count) {
+        ch.send(c, i, 5000)
+    }
+    return count
+}
+
+export def spin_until_cancelled() {
+    let n = 0
+    while true {
+        if task.is_cancelled() {
+            return n
+        }
+        n = n + 1
+    }
+}
+
+export def fetch_body(url) {
+    let r = http.get(url, {"timeout_ms": 3000})
+    return r["body"]
+}

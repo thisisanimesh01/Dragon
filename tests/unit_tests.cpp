@@ -2546,6 +2546,206 @@ say t["timed_out"]
     }
 }
 
+TEST_CASE(phase5_m3_concurrency_task_and_channel) {
+    auto run3WayCfg = [](const std::string& code, const std::string& expected, const RuntimeConfig& cfg) {
+        std::string treeOut = runCode(code, cfg);
+        require(treeOut == expected, "tree-walk output mismatch:\nGOT:\n" + treeOut + "\nEXPECTED:\n" + expected);
+        for (OptimizationLevel lvl : {OptimizationLevel::O0, OptimizationLevel::O1}) {
+            auto prog = parse(tokenize(code, "<p5m3.drn>"));
+            SemanticAnalyzer sem;
+            sem.analyze(prog);
+            BytecodeCompiler comp(lvl);
+            DragonVM vm(cfg);
+            vm.setOptimizationLevel(lvl);
+            std::ostringstream oss;
+            auto* oldBuf = std::cout.rdbuf(oss.rdbuf());
+            vm.execute(comp.compile(prog, "<p5m3.drn>"));
+            std::cout.rdbuf(oldBuf);
+            require(oss.str() == expected, "VM parity mismatch for Phase 5 M3");
+        }
+    };
+
+    namespace fs = std::filesystem;
+    fs::path tmpDir = fs::temp_directory_path() / "dragon_p5m3_test";
+    std::error_code ec;
+    fs::remove_all(tmpDir, ec);
+    fs::create_directories(tmpDir);
+
+    fs::path workerMod = tmpDir / "worker.drn";
+    {
+        std::ofstream wf(workerMod);
+        wf << R"DRN(
+import "std/channel" as ch
+import "std/task" as task
+import "std/system" as sys
+import "std/math" as m
+
+export def compute_gcd(a, b) {
+    return m.gcd(a, b)
+}
+
+export def mutate_arg(xs) {
+    push(xs, 999)
+    return xs
+}
+
+export def fail_task() {
+    throw "worker-boom"
+}
+
+export def spin_until_cancelled() {
+    let i = 0
+    while true {
+        if task.is_cancelled() {
+            return i
+        }
+        i = i + 1
+    }
+}
+
+export def wait_channel(c) {
+    return ch.receive(c, 5000)
+}
+
+export def send_batch(c, start, count) {
+    for i in range(start, start + count) {
+        ch.send(c, i, 5000)
+    }
+    return count
+}
+
+export def nested_spawn_attempt() {
+    return task.spawn("std/math::gcd", [4, 6])
+}
+
+export def read_env_attempt() {
+    return sys.env("PATH")
+}
+)DRN";
+    }
+
+    RuntimeConfig cfg;
+    cfg.sandboxRoot = tmpDir.string();
+    std::string wPath = workerMod.string();
+
+    // 1. Task spawn, await, await_all, status, mutation isolation, and stdlib entry
+    run3WayCfg(
+        "import \"std/task\" as task\n"
+        "let t1 = task.spawn(\"std/math::gcd\", [48, 18])\n"
+        "let t2 = task.spawn(\"" + wPath + "::compute_gcd\", [100, 25])\n"
+        "let res = task.await_all([t1, t2], 5000)\n"
+        "say res\n"
+        "say task.status(t1)\n"
+        "let orig = [1, 2]\n"
+        "let t3 = task.spawn(\"" + wPath + "::mutate_arg\", [orig])\n"
+        "let out = task.await(t3, 5000)\n"
+        "say orig\n"
+        "say out\n",
+        "[6, 25]\ncompleted\n[1, 2]\n[1, 2, 999]\n",
+        cfg);
+
+    // 2. Channels: FIFO, try_send/try_receive, closed draining, wakeups
+    run3WayCfg(
+        "import \"std/channel\" as ch\n"
+        "import \"std/task\" as task\n"
+        "let c = ch.create(2)\n"
+        "say ch.try_send(c, 10)\n"
+        "say ch.try_send(c, 20)\n"
+        "say ch.try_send(c, 30)\n"
+        "say ch.try_receive(c)[\"value\"]\n"
+        "ch.close(c)\n"
+        "say ch.is_closed(c)\n"
+        "say ch.receive(c)\n"
+        "say ch.try_receive(c)[\"closed\"]\n"
+        "let c2 = ch.create(8)\n"
+        "let t = task.spawn(\"" + wPath + "::send_batch\", [c2, 1, 5])\n"
+        "let sum = 0\n"
+        "for i in range(5) {\n"
+        "    sum = sum + ch.receive(c2, 5000)\n"
+        "}\n"
+        "say task.await(t, 5000)\n"
+        "say sum\n",
+        "true\ntrue\nfalse\n10\ntrue\n20\ntrue\n5\n15\n",
+        cfg);
+
+    // 3. Cooperative cancellation (running task + channel-blocked task) & timeout non-cancellation
+    run3WayCfg(
+        "import \"std/task\" as task\n"
+        "import \"std/channel\" as ch\n"
+        "let t = task.spawn(\"" + wPath + "::spin_until_cancelled\", [])\n"
+        "let ok = task.cancel(t)\n"
+        "say ok\n"
+        "let c = ch.create(1)\n"
+        "let tb = task.spawn(\"" + wPath + "::wait_channel\", [c])\n"
+        "task.cancel(tb)\n"
+        "let caught = false\n"
+        "try {\n"
+        "    task.await(tb, 5000)\n"
+        "} catch e {\n"
+        "    caught = true\n"
+        "}\n"
+        "say caught\n"
+        "say task.status(tb)\n",
+        "true\ntrue\ncancelled\n",
+        cfg);
+
+    // 4. Failure propagation, nested task restriction, permission inheritance, invalid transfers
+    requireThrows<DragonError>([&]() {
+        runCode("import \"std/task\" as task\nlet t = task.spawn(\"" + wPath + "::fail_task\", [])\ntask.await(t, 5000)\n", cfg);
+    }, "task failure propagates");
+    requireThrows<DragonError>([&]() {
+        runCode("import \"std/task\" as task\nlet t = task.spawn(\"" + wPath + "::nested_spawn_attempt\", [])\ntask.await(t, 5000)\n", cfg);
+    }, "nested task spawn restricted");
+    requireThrows<DragonError>([&]() {
+        runCode("import \"std/task\" as task\nlet t = task.spawn(\"" + wPath + "::read_env_attempt\", [])\ntask.await(t, 5000)\n", cfg);
+    }, "worker inherits denied env permission");
+    requireThrows<DragonError>([&]() {
+        runCode("import \"std/task\" as task\ntask.spawn(fn(x) { return x }, [1])\n", cfg);
+    }, "closure rejected in task.spawn");
+    requireThrows<DragonError>([&]() {
+        runCode("import \"std/task\" as task\nlet a = []\npush(a, a)\ntask.spawn(\"std/math::gcd\", [a])\n", cfg);
+    }, "cyclic list rejected in task.spawn");
+    requireThrows<DragonError>([&]() {
+        runCode("import \"std/channel\" as ch\nlet c = ch.create(1)\nch.close(c)\nch.send(c, 1)\n", cfg);
+    }, "send on closed channel throws");
+    requireThrows<DragonError>([&]() {
+        runCode("import \"std/channel\" as ch\nlet c = ch.create(1)\nch.close(c)\nch.receive(c)\n", cfg);
+    }, "receive on closed empty channel throws");
+
+    // 5. Await timeout must NOT cancel the task
+    run3WayCfg(
+        "import \"std/task\" as task\n"
+        "import \"std/channel\" as ch\n"
+        "let c = ch.create(1)\n"
+        "let t = task.spawn(\"" + wPath + "::wait_channel\", [c])\n"
+        "let timedOut = false\n"
+        "try {\n"
+        "    task.await(t, 20)\n"
+        "} catch e {\n"
+        "    timedOut = true\n"
+        "}\n"
+        "say timedOut\n"
+        "say task.status(t) != \"cancelled\"\n"
+        "ch.send(c, 77, 2000)\n"
+        "say task.await(t, 5000)\n",
+        "true\ntrue\n77\n",
+        cfg);
+
+    // 6. Bounded stress test: 40 concurrent tasks & channel fan-in
+    run3WayCfg(
+        "import \"std/task\" as task\n"
+        "let ids = []\n"
+        "for i in range(40) {\n"
+        "    push(ids, task.spawn(\"std/math::gcd\", [12 + i * 6, 18]))\n"
+        "}\n"
+        "let res = task.await_all(ids, 10000)\n"
+        "say len(res)\n",
+        "40\n",
+        cfg);
+
+    fs::remove_all(tmpDir, ec);
+}
+
 } // namespace
 
 int main() {

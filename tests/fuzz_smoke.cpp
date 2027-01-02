@@ -365,11 +365,11 @@ int main() {
         }
     }
 
-    // 10,000 targeted Phase 5 M1 + M2 data/net/http/fs/system/process fuzz & 3-way differential iterations
-    for (int iter = 0; iter < 10000; ++iter) {
+    // 15,000 targeted Phase 5 M1 + M2 + M3 fuzz & 3-way differential iterations
+    for (int iter = 0; iter < 15000; ++iter) {
         uint32_t seed = 0x5A5E0001u + static_cast<uint32_t>(iter);
         std::mt19937 rng5(seed);
-        int kind = static_cast<int>(rng5() % 8);
+        int kind = static_cast<int>(rng5() % 10);
         std::string src;
         if (kind == 0) {
             // std/bytes & std/encoding round-trip / malformed decode
@@ -433,13 +433,33 @@ int main() {
             // std/http URL/header validation & deny-by-default parity
             static const char* kUrls[] = {"file:///etc/passwd", "ftp://example.com", "http://127.0.0.1:80/", "http://bad host/"};
             src = std::string("import \"std/http\" as h\nsay h.get(\"") + kUrls[rng5() % 4] + "\")\n";
-        } else {
+        } else if (kind == 7) {
             // std/net & std/process deny-by-default parity
             if (iter % 2 == 0) {
                 src = "import \"std/net\" as n\nsay n.connect(\"127.0.0.1\", " + std::to_string(rng5() % 70000) + ")\n";
             } else {
                 src = "import \"std/process\" as pr\nsay pr.run(\"/bin/echo\", [\"x\"])\n";
             }
+        } else if (kind == 8) {
+            // std/task bounded spawn/await/status/cancel parity
+            int a = static_cast<int>(10 + (rng5() % 50));
+            int b = static_cast<int>(5 + (rng5() % 20));
+            if (iter % 10 == 0) {
+                src = "import \"std/task\" as t\n"
+                      "let id = t.spawn(\"std/math::gcd\", [" + std::to_string(a) + "," + std::to_string(b) + "])\n"
+                      "say t.await(id, 5000)\nsay t.status(id)\n";
+            } else {
+                src = "import \"std/task\" as t\nsay t.status(9999)\n";
+            }
+        } else {
+            // std/channel bounded send/receive/try_receive/close parity
+            int cap = static_cast<int>(1 + (rng5() % 4));
+            int val = static_cast<int>(rng5() % 100);
+            src = "import \"std/channel\" as ch\n"
+                  "let c = ch.create(" + std::to_string(cap) + ")\n"
+                  "say ch.try_send(c, " + std::to_string(val) + ")\n"
+                  "say ch.try_receive(c)[\"value\"]\n"
+                  "ch.close(c)\nsay ch.is_closed(c)\n";
         }
 
         auto run3 = [&](int mode, bool& threw) -> std::string {
@@ -479,6 +499,6 @@ int main() {
         }
     }
 
-    std::cout << "Dragon fuzz smoke suite passed (30,500 deterministic seed iterations, 0 crashes).\n";
+    std::cout << "Dragon fuzz smoke suite passed (35,500 deterministic seed iterations, 0 crashes).\n";
     return 0;
 }

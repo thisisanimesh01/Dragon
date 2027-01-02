@@ -69,4 +69,9 @@ DRAGON_BIN=./build-debug/dragon ./demo/run.sh
 - `28_system_information.drn` – OS, architecture, CPU count, and monotonic timing (`std/system`)
 - `29_process_execution.drn` – Non-shell child execution (`std/process` with `--allow-exec /bin/echo`)
 - `30_api_data_processing.drn` – Local HTTP CSV fetch → statistics → atomic JSON export
+- `31_task_execution.drn` – Structured task spawn, await, and status (`std/task`)
+- `32_parallel_computation.drn` – Parallel bounded computation & deep-copy mutation isolation
+- `33_channel_message_passing.drn` – Bounded FIFO channel producer-consumer (`std/channel`)
+- `34_task_cancellation.drn` – Cooperative task cancellation & status inspection
+- `35_concurrent_api_processing.drn` – Concurrent local HTTP fetches → CSV → statistics
 - Never fabricate results or conceal failing demonstrations; record actual outputs and exit codes.

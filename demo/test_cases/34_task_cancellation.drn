@@ -1,0 +1,15 @@
+// Demo 34: Cooperative task cancellation (std/task)
+import "std/task" as task
+
+let t = task.spawn("demo/fixtures/conc_workers.drn::spin_until_cancelled", [])
+let req = task.cancel(t)
+say "cancel_requested=" + str(req)
+
+let caught = false
+try {
+    task.await(t, 5000)
+} catch e {
+    caught = true
+}
+say "await_threw=" + str(caught)
+say "final_status=" + task.status(t)
