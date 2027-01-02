@@ -1,0 +1,11 @@
+import "std/bytes" as b
+
+let total = 0
+for i in range(1000) {
+    let raw = b.from_int(i * 17 + 3, 8, "big")
+    let val = b.to_int(raw, "big", true)
+    let le = b.from_int(val, 4, "little")
+    let sliced = b.slice(b.concat(raw, le), 0, 8)
+    total = total + b.to_int(sliced, "big", true)
+}
+say total

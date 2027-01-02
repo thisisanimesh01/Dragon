@@ -1,0 +1,13 @@
+Dragon Phase 5 M1 Data-Processing Benchmarks (Iterations: 10, Warm-up: 2)
+Platform: macOS-27.2.1-arm64-arm-64bit-Mach-O (arm64) | Build: Release (-O3 -DNDEBUG) | Git SHA: 13d24d01dc74
+
+Workload                Tree (ms)  VM-O0 (ms)  VM-O1 (ms)   RSS (KB) Params
+------------------------------------------------------------------------------------------------
+base64_roundtrip             3.22        3.21        3.25       2896 4096 B x 5 encode/decode
+hex_roundtrip                3.22        4.95        3.32       2848 4096 B x 5 encode/decode
+bytes_conversions           12.69        5.80        5.80       2800 1000 int<->bytes + slice/concat
+csv_roundtrip                3.13        3.17        3.25       2688 401 rows quoted CSV parse+stringify
+regex_match_replace          3.37        3.18        3.23       2528 3800 B find_all + replace
+statistics_summary           6.87        4.54        4.38       2832 2000 floats mean/median/stddev/p95
+collections_pipeline        43.48        3.55        3.71       2832 500 items filter/map/reduce/unique/freq/sort_by
+csv_to_json                  3.94        3.53        3.68       3056 450-row CSV->headers->stats->JSON

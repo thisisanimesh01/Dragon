@@ -2056,8 +2056,201 @@ say len(grp[0])
         runCode("import \"std/json\" as j\nlet m = {}\nm[\"self\"] = m\nj.stringify(m)\n");
     }, "json.stringify rejects cyclic map");
     requireThrows<DragonError>([&]() {
-        runCode("import \"std/math\" as m\nm.round(0.0 / 0.0)\n");
+        runCode("import \"std/math\" as m\nm.round(m.exp(1000) - m.exp(1000))\n");
     }, "math.round rejects NaN");
+}
+
+TEST_CASE(phase5_m1_acceptance_edge_cases) {
+    auto run3Way = [](const std::string& code, const std::string& expected) {
+        std::string treeOut = runCode(code);
+        require(treeOut == expected, "tree-walk output mismatch:\nGOT:\n" + treeOut + "\nEXPECTED:\n" + expected);
+        for (OptimizationLevel lvl : {OptimizationLevel::O0, OptimizationLevel::O1}) {
+            auto prog = parse(tokenize(code, "<p5m1_acc.drn>"));
+            SemanticAnalyzer sem;
+            sem.analyze(prog);
+            BytecodeCompiler comp(lvl);
+            DragonVM vm;
+            vm.setOptimizationLevel(lvl);
+            std::ostringstream oss;
+            auto* oldBuf = std::cout.rdbuf(oss.rdbuf());
+            vm.execute(comp.compile(prog, "<p5m1_acc.drn>"));
+            std::cout.rdbuf(oldBuf);
+            require(oss.str() == expected, "VM parity mismatch for Phase 5 M1 acceptance");
+        }
+    };
+
+    // std/bytes: multi-byte UTF-8, endianness, slice/compare, and error paths
+    run3Way(R"DRN(
+import "std/bytes" as b
+let s = b.to_utf8([65, 195, 169, 226, 130, 172])
+let u = b.from_utf8(s)
+say b.to_utf8(u)
+say b.len(u)
+say b.slice(u, -5, 2)
+say b.compare([1, 2], [1, 3])
+say b.compare([1, 3], [1, 2])
+say b.compare([1, 2], [1, 2])
+let le = b.from_int(-1, 2, "little")
+say le
+say b.to_int(le, "little", true)
+say b.to_int(le, "little", false)
+let be8 = b.from_int(123456789, 8, "big")
+say b.to_int(be8, "big", true)
+say b.to_int(be8, "big", false)
+)DRN",
+            "A\xc3\xa9\xe2\x82\xac\n6\n[65, 195]\n-1\n1\n0\n[255, 255]\n-1\n65535\n123456789\n123456789\n");
+    // 4-byte UTF-8
+    run3Way(R"DRN(
+import "std/bytes" as b
+let f = [240, 159, 144, 137]
+say b.len(b.from_utf8(b.to_utf8(f)))
+)DRN",
+            "4\n");
+
+    requireThrows<DragonError>([&]() { runCode("import \"std/bytes\" as b\nb.from_utf8(123)\n"); }, "bytes.from_utf8 non-string");
+    requireThrows<DragonError>([&]() { runCode("import \"std/bytes\" as b\nb.from_list(123)\n"); }, "bytes.from_list non-list");
+    requireThrows<DragonError>([&]() { runCode("import \"std/bytes\" as b\nb.from_list([\"x\"])\n"); }, "bytes.from_list non-int");
+    requireThrows<DragonError>([&]() { runCode("import \"std/bytes\" as b\nb.from_list([256])\n"); }, "bytes.from_list >255");
+    requireThrows<DragonError>([&]() { runCode("import \"std/bytes\" as b\nb.zeros(-1)\n"); }, "bytes.zeros negative");
+    requireThrows<DragonError>([&]() { runCode("import \"std/bytes\" as b\nb.zeros(20000000)\n"); }, "bytes.zeros >16MiB");
+    requireThrows<DragonError>([&]() { runCode("import \"std/bytes\" as b\nb.slice([1], \"a\", 1)\n"); }, "bytes.slice non-int");
+    requireThrows<DragonError>([&]() { runCode("import \"std/bytes\" as b\nb.to_utf8([128])\n"); }, "bytes.to_utf8 lone continuation");
+    requireThrows<DragonError>([&]() { runCode("import \"std/bytes\" as b\nb.to_utf8([194])\n"); }, "bytes.to_utf8 truncated 2-byte");
+    requireThrows<DragonError>([&]() { runCode("import \"std/bytes\" as b\nb.to_utf8([192, 128])\n"); }, "bytes.to_utf8 overlong 2-byte");
+    requireThrows<DragonError>([&]() { runCode("import \"std/bytes\" as b\nb.to_utf8([237, 160, 128])\n"); }, "bytes.to_utf8 surrogate");
+    requireThrows<DragonError>([&]() { runCode("import \"std/bytes\" as b\nb.to_utf8([244, 144, 128, 128])\n"); }, "bytes.to_utf8 >U+10FFFF");
+    requireThrows<DragonError>([&]() { runCode("import \"std/bytes\" as b\nb.from_int(\"a\", 1, \"big\")\n"); }, "bytes.from_int non-int");
+    requireThrows<DragonError>([&]() { runCode("import \"std/bytes\" as b\nb.from_int(0, 9, \"big\")\n"); }, "bytes.from_int bad size");
+    requireThrows<DragonError>([&]() { runCode("import \"std/bytes\" as b\nb.from_int(300, 1, \"big\")\n"); }, "bytes.from_int overflow");
+    requireThrows<DragonError>([&]() { runCode("import \"std/bytes\" as b\nb.from_int(0, 1, \"mid\")\n"); }, "bytes.from_int bad endian");
+    requireThrows<DragonError>([&]() { runCode("import \"std/bytes\" as b\nb.from_int(0, 1, 99)\n"); }, "bytes.from_int non-str endian");
+    requireThrows<DragonError>([&]() { runCode("import \"std/bytes\" as b\nb.to_int([], \"big\")\n"); }, "bytes.to_int empty");
+    requireThrows<DragonError>([&]() { runCode("import \"std/bytes\" as b\nb.to_int([1], \"big\", 1)\n"); }, "bytes.to_int non-bool signed");
+    requireThrows<DragonError>([&]() { runCode("import \"std/bytes\" as b\nb.to_int([255, 0, 0, 0, 0, 0, 0, 0], \"big\", false)\n"); }, "bytes.to_int u64 overflow");
+
+    // std/encoding: edge cases & malformed inputs
+    run3Way(R"DRN(
+import "std/encoding" as enc
+say enc.base64_decode("")
+say enc.hex_decode("000aFF")
+say enc.url_encode("-_.~ ")
+say enc.url_decode("%2f%2F")
+)DRN",
+            "[]\n[0, 10, 255]\n-_.~%20\n//\n");
+    requireThrows<DragonError>([&]() { runCode("import \"std/encoding\" as enc\nenc.base64_decode(1)\n"); }, "base64_decode non-string");
+    requireThrows<DragonError>([&]() { runCode("import \"std/encoding\" as enc\nenc.base64_decode(\"AA==AAAA\")\n"); }, "base64_decode padding before end");
+    requireThrows<DragonError>([&]() { runCode("import \"std/encoding\" as enc\nenc.base64_decode(\"!!!!\")\n"); }, "base64_decode invalid char");
+    requireThrows<DragonError>([&]() { runCode("import \"std/encoding\" as enc\nenc.base64_decode(\"AA!=\")\n"); }, "base64_decode invalid c2");
+    requireThrows<DragonError>([&]() { runCode("import \"std/encoding\" as enc\nenc.hex_decode(1)\n"); }, "hex_decode non-string");
+    requireThrows<DragonError>([&]() { runCode("import \"std/encoding\" as enc\nenc.url_encode(1)\n"); }, "url_encode non-string");
+    requireThrows<DragonError>([&]() { runCode("import \"std/encoding\" as enc\nenc.url_decode(1)\n"); }, "url_decode non-string");
+    requireThrows<DragonError>([&]() { runCode("import \"std/encoding\" as enc\nenc.url_decode(\"%1\")\n"); }, "url_decode truncated");
+
+    // std/csv: empty, custom delimiter, CRLF, column/row limits, malformed quotes
+    run3Way(R"DRN(
+import "std/csv" as csv
+say csv.parse("")
+say csv.parse("a;b\r\nc;\"d;e\"\r\n", ";")
+say csv.stringify([[1, true], ["x\ny", "z"]])
+)DRN",
+            "[]\n[[\"a\", \"b\"], [\"c\", \"d;e\"]]\n1,true\n\"x\ny\",z\n");
+    requireThrows<DragonError>([&]() { runCode("import \"std/csv\" as csv\ncsv.parse(1)\n"); }, "csv.parse non-string");
+    requireThrows<DragonError>([&]() { runCode("import \"std/csv\" as csv\ncsv.parse(\"a\", \"\")\n"); }, "csv.parse empty delim");
+    requireThrows<DragonError>([&]() { runCode("import \"std/csv\" as csv\ncsv.parse(\"a\", \"\\\"\")\n"); }, "csv.parse quote delim");
+    requireThrows<DragonError>([&]() { runCode("import \"std/csv\" as csv\ncsv.parse(\"\\\"a\\\"b\")\n"); }, "csv.parse char after quote");
+    requireThrows<DragonError>([&]() { runCode("import \"std/csv\" as csv\ncsv.parse(\"a\\\"b\")\n"); }, "csv.parse quote in unquoted");
+    requireThrows<DragonError>([&]() { runCode("import \"std/csv\" as csv\ncsv.parse_with_headers(\"\")\n"); }, "csv.parse_with_headers empty");
+    requireThrows<DragonError>([&]() { runCode("import \"std/csv\" as csv\ncsv.parse_with_headers(\"a,b\\n1\")\n"); }, "csv.parse_with_headers col mismatch");
+    requireThrows<DragonError>([&]() { runCode("import \"std/csv\" as csv\ncsv.stringify(1)\n"); }, "csv.stringify non-list");
+    requireThrows<DragonError>([&]() { runCode("import \"std/csv\" as csv\ncsv.stringify([1])\n"); }, "csv.stringify non-list row");
+    requireThrows<DragonError>([&]() {
+        runCode("import \"std/csv\" as csv\nimport \"std/strings\" as s\ncsv.parse(s.repeat(\"a,\", 1001))\n");
+    }, "csv.parse >1000 cols");
+
+    // std/regex: escapes, anchors, zero-length matches, adversarial linear-time, limits
+    run3Way(R"DRN(
+import "std/regex" as re
+say re.find("xyz", "abc")
+say re.is_match("^[^0-9]\\w\\W\\s\\S\\D\\n\\t$", "a_!\nX\t\n\t")
+say re.is_match("colou?r", "color")
+say re.is_match("[\\d_]+", "12_34")
+say re.find_all("", "ab")
+say re.replace("", "ab", "-")
+say re.split("", "ab")
+say re.replace("(ab|)", "a", "X")
+say re.split(",", "a,b,c", 1)
+)DRN",
+            "null\ntrue\ntrue\ntrue\n[\"\", \"\", \"\"]\n-a-b-\n[\"\", \"\", \"\"]\nXaX\n[\"a\", \"b,c\"]\n");
+    // Adversarial linear-time test: a*b on 50,000 'a's must finish quickly
+    run3Way(R"DRN(
+import "std/regex" as re
+import "std/strings" as s
+let big = s.repeat("a", 50000)
+say re.is_match("a*b", big)
+)DRN",
+            "false\n");
+    requireThrows<DragonError>([&]() { runCode("import \"std/regex\" as re\nre.is_match(1, \"a\")\n"); }, "regex non-string");
+    requireThrows<DragonError>([&]() { runCode("import \"std/regex\" as re\nre.is_match(\"(abc\", \"a\")\n"); }, "regex unclosed (");
+    requireThrows<DragonError>([&]() { runCode("import \"std/regex\" as re\nre.is_match(\"abc)\", \"a\")\n"); }, "regex unexpected )");
+    requireThrows<DragonError>([&]() { runCode("import \"std/regex\" as re\nre.is_match(\"(?:abc)\", \"a\")\n"); }, "regex lookaround/group");
+    requireThrows<DragonError>([&]() { runCode("import \"std/regex\" as re\nre.is_match(\"a{2}\", \"aa\")\n"); }, "regex {m,n}");
+    requireThrows<DragonError>([&]() { runCode("import \"std/regex\" as re\nre.is_match(\"\\\\1\", \"a\")\n"); }, "regex backreference");
+    requireThrows<DragonError>([&]() { runCode("import \"std/regex\" as re\nre.is_match(\"*a\", \"a\")\n"); }, "regex dangling *");
+    requireThrows<DragonError>([&]() { runCode("import \"std/regex\" as re\nre.is_match(\"[z-a]\", \"a\")\n"); }, "regex invalid range");
+    requireThrows<DragonError>([&]() { runCode("import \"std/regex\" as re\nre.is_match(\"[\\\\\", \"a\")\n"); }, "regex unterminated class escape");
+    requireThrows<DragonError>([&]() { runCode("import \"std/regex\" as re\nre.is_match(\"abc\\\\\", \"a\")\n"); }, "regex trailing backslash");
+    requireThrows<DragonError>([&]() { runCode("import \"std/regex\" as re\nre.find_all(\"a\", \"a\", -1)\n"); }, "regex negative max_matches");
+    requireThrows<DragonError>([&]() { runCode("import \"std/regex\" as re\nre.split(\"a\", \"a\", -1)\n"); }, "regex negative max_splits");
+    requireThrows<DragonError>([&]() {
+        runCode("import \"std/regex\" as re\nimport \"std/strings\" as s\nlet big = s.repeat(\"a\", 5000)\nre.replace(\"a\", big, big)\n");
+    }, "regex.replace output >16MiB");
+
+    // std/statistics: NaN, Inf, overflow, single-element percentile
+    run3Way(R"DRN(
+import "std/statistics" as st
+say st.percentile([42], 50)
+)DRN",
+            "42\n");
+    requireThrows<DragonError>([&]() { runCode("import \"std/statistics\" as st\nst.mean(1)\n"); }, "statistics non-list");
+    requireThrows<DragonError>([&]() { runCode("import \"std/statistics\" as st\nst.mean([\"a\"])\n"); }, "statistics non-num");
+    requireThrows<DragonError>([&]() { runCode("import \"std/statistics\" as st\nimport \"std/math\" as m\nst.mean([m.exp(1000) - m.exp(1000)])\n"); }, "statistics NaN");
+    requireThrows<DragonError>([&]() { runCode("import \"std/statistics\" as st\nimport \"std/math\" as m\nst.mean([m.exp(1000)])\n"); }, "statistics Inf");
+    requireThrows<DragonError>([&]() { runCode("import \"std/statistics\" as st\nst.sum([1e308, 1e308])\n"); }, "statistics.sum overflow");
+    requireThrows<DragonError>([&]() { runCode("import \"std/statistics\" as st\nst.variance([-1e308, 1e308])\n"); }, "statistics.variance overflow");
+    requireThrows<DragonError>([&]() { runCode("import \"std/statistics\" as st\nst.sample_stddev([1])\n"); }, "statistics.sample_stddev <2");
+
+    // std/json escapes, errors, NaN/Inf, depth; std/collections callback exceptions
+    run3Way(R"DRN(
+import "std/json" as j
+import "std/collections" as col
+import "std/math" as m
+let parsed = j.parse("{\"s\":\"\\\"\\\\\\/\\b\\f\\n\\r\\t\\u0041\\u03b1\\u20ac\"}")
+say parsed["s"]
+say j.stringify([m.exp(1000) - m.exp(1000), m.exp(1000)])
+let caught = false
+try {
+    col.map([1, 2], fn(x) { throw "boom" })
+} catch e {
+    caught = true
+}
+say caught
+let caught2 = false
+try {
+    col.sort_by([1, 2], fn(x) { throw "boom2" })
+} catch e {
+    caught2 = true
+}
+say caught2
+)DRN",
+            "\"\\/\b\f\n\r\tA\xce\xb1\xe2\x82\xac\n[null,null]\ntrue\ntrue\n");
+    requireThrows<DragonError>([&]() { runCode("import \"std/json\" as j\nj.parse(\"{\\\"a\\\" 1}\")\n"); }, "json missing colon");
+    requireThrows<DragonError>([&]() { runCode("import \"std/json\" as j\nj.parse(\"{\\\"a\\\":1 2}\")\n"); }, "json missing comma");
+    requireThrows<DragonError>([&]() { runCode("import \"std/json\" as j\nj.parse(\"\\\"unclosed\")\n"); }, "json unclosed string");
+    requireThrows<DragonError>([&]() { runCode("import \"std/json\" as j\nj.parse(\"\\\"\\\\x\\\"\")\n"); }, "json invalid escape");
+    requireThrows<DragonError>([&]() { runCode("import \"std/json\" as j\nj.parse(\"\\\"\\\\u123\\\"\")\n"); }, "json short unicode");
+    requireThrows<DragonError>([&]() { runCode("import \"std/json\" as j\nj.parse(\"\\\"\\\\uZZZZ\\\"\")\n"); }, "json bad unicode hex");
+    requireThrows<DragonError>([&]() { runCode("import \"std/json\" as j\nj.parse(\"-\")\n"); }, "json bad number");
+    requireThrows<DragonError>([&]() { runCode("import \"std/math\" as m\nm.round(m.exp(1000))\n"); }, "math.round Inf");
 }
 
 } // namespace

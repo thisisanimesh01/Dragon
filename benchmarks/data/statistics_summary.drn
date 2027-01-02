@@ -1,0 +1,14 @@
+import "std/statistics" as st
+
+let xs = []
+for i in range(2000) {
+    push(xs, (i * 37 + 11) % 500)
+}
+let m = st.mean(xs)
+let med = st.median(xs)
+let sd = st.stddev(xs)
+let p95 = st.percentile(xs, 95)
+say int(m)
+say int(med)
+say int(sd)
+say int(p95)

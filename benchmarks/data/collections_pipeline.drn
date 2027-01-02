@@ -1,0 +1,15 @@
+import "std/collections" as col
+
+let xs = []
+for i in range(500) {
+    push(xs, (i * 13) % 40)
+}
+let evens = col.filter(xs, fn(x) { return x % 2 == 0 })
+let doubled = col.map(evens, fn(x) { return x * 2 })
+let total = col.reduce(doubled, fn(acc, x) { return acc + x }, 0)
+let uniq = col.unique(doubled)
+let freq = col.frequencies(doubled)
+let sorted = col.sort_by(uniq, fn(x) { return -x })
+say total
+say len(sorted)
+say freq[0]

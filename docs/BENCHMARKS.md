@@ -33,4 +33,23 @@ Raw JSON measurements are stored in [benchmarks/results.json](file:///Users/anim
 ## Known Limitations & Defaults
 
 - `sort_search` (~3–5 ms) is dominated by process launch and sub-millisecond timing variance on short scripts.
-- Tree-walk (`--engine=tree`) and `-O0` remain the documented defaults pending Phase 4 / `v0.3.0` release authorization.
+- Tree-walk (`--engine=tree`) and `-O0` remain the documented defaults.
+
+---
+
+# Phase 5 M1 Data-Processing Benchmarks
+
+Executed on Apple MacBook Air M1 (`arm64`, 8 GB unified memory, `macOS-27.2.1`) using `Release (-O3 -DNDEBUG)` via `./benchmarks/run_data_benchmarks.sh` (2 warm-up runs, 10 measured iterations, exact stdout parity verified across `--engine=tree`, `--engine=vm -O0`, and `--engine=vm -O1` before timing).
+
+| Workload | Tree (ms) | VM `-O0` (ms) | VM `-O1` (ms) | Peak RSS (`-O1`, KiB) | Parameters |
+|---|---:|---:|---:|---:|---|
+| `base64_roundtrip` | 3.22 | 3.21 | 3.25 | 2,896 | 4096 B x 5 encode/decode |
+| `hex_roundtrip` | 3.22 | 4.95 | 3.32 | 2,848 | 4096 B x 5 encode/decode |
+| `bytes_conversions` | 12.69 | 5.80 | 5.80 | 2,800 | 1000 int<->bytes + slice/concat |
+| `csv_roundtrip` | 3.13 | 3.17 | 3.25 | 2,688 | 401 rows quoted CSV parse+stringify |
+| `regex_match_replace` | 3.37 | 3.18 | 3.23 | 2,528 | 3800 B find_all + replace |
+| `statistics_summary` | 6.87 | 4.54 | 4.38 | 2,832 | 2000 floats mean/median/stddev/p95 |
+| `collections_pipeline` | 43.48 | 3.55 | 3.71 | 2,832 | 500 items filter/map/reduce/unique/freq/sort_by |
+| `csv_to_json` | 3.94 | 3.53 | 3.68 | 3,056 | 450-row CSV->headers->stats->JSON |
+
+Raw results are stored in [benchmarks/data_results.json](file:///Users/animeshyadav/Desktop/project/dragon/benchmarks/data_results.json) and [benchmarks/data_results.txt](file:///Users/animeshyadav/Desktop/project/dragon/benchmarks/data_results.txt).

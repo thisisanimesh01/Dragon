@@ -17,10 +17,12 @@ namespace {
 constexpr size_t kMaxBytesLen = 16ULL * 1024ULL * 1024ULL;
 constexpr size_t kMaxCsvBytes = 16ULL * 1024ULL * 1024ULL;
 constexpr size_t kMaxCsvRows = 100000;
+constexpr size_t kMaxCsvCols = 1000;
 constexpr size_t kMaxRegexPatternLen = 4096;
 constexpr size_t kMaxRegexStates = 2048;
 constexpr size_t kMaxRegexInputLen = 1024ULL * 1024ULL;
 constexpr size_t kMaxRegexMatches = 10000;
+constexpr size_t kMaxRegexOutputLen = 16ULL * 1024ULL * 1024ULL;
 
 template <typename Fn>
 void addFn(const ModulePtr& mod, const std::string& name, size_t minA, size_t maxA, Fn&& fn) {
@@ -135,81 +137,95 @@ public:
         compile();
     }
 
-    bool fullOrPartialMatch(const std::string& text, size_t startPos, size_t& outEnd, bool anchoredStart) const {
-        if (text.size() > kMaxRegexInputLen) {
-            throw DragonError(ErrorCategory::Runtime, span_, "Regex input exceeds 1 MiB limit");
-        }
-        std::vector<int> cur, next;
-        std::vector<int> vis(states_.size(), 0);
-        int gen = 1;
-
-        auto addState = [&](std::vector<int>& list, int s, size_t pos, auto& self) -> void {
-            if (s < 0 || vis[static_cast<size_t>(s)] == gen) return;
-            vis[static_cast<size_t>(s)] = gen;
-            const State& st = states_[static_cast<size_t>(s)];
-            if (st.kind == StateKind::SPLIT) {
-                self(list, st.out1, pos, self);
-                self(list, st.out2, pos, self);
-            } else if (st.kind == StateKind::ANCHOR_START) {
-                if (pos == 0) self(list, st.out1, pos, self);
-            } else if (st.kind == StateKind::ANCHOR_END) {
-                if (pos == text.size()) self(list, st.out1, pos, self);
-            } else {
-                list.push_back(s);
-            }
-        };
-
-        auto hasMatch = [&](const std::vector<int>& list) -> bool {
-            for (int s : list) {
-                if (states_[static_cast<size_t>(s)].kind == StateKind::MATCH) return true;
-            }
-            return false;
-        };
-
-        if (anchoredStart && startPos > 0) return false;
-        gen++;
-        addState(cur, startState_, startPos, addState);
-        bool matched = false;
-        size_t bestEnd = startPos;
-        if (hasMatch(cur)) {
-            matched = true;
-            bestEnd = startPos;
-        }
-
-        for (size_t pos = startPos; pos < text.size() && !cur.empty(); ++pos) {
-            uint8_t ch = static_cast<uint8_t>(text[pos]);
-            next.clear();
-            gen++;
-            for (int s : cur) {
-                const State& st = states_[static_cast<size_t>(s)];
-                if (st.kind == StateKind::CHAR && st.cc.matches(ch)) {
-                    addState(next, st.out1, pos + 1, addState);
-                }
-            }
-            cur.swap(next);
-            if (hasMatch(cur)) {
-                matched = true;
-                bestEnd = pos + 1;
-            }
-        }
-        if (matched) {
-            outEnd = bestEnd;
-            return true;
-        }
-        return false;
-    }
-
     bool findNext(const std::string& text, size_t fromPos, size_t& outStart, size_t& outEnd) const {
         if (text.size() > kMaxRegexInputLen) {
             throw DragonError(ErrorCategory::Runtime, span_, "Regex input exceeds 1 MiB limit");
         }
-        for (size_t pos = fromPos; pos <= text.size(); ++pos) {
-            size_t end = 0;
-            if (fullOrPartialMatch(text, pos, end, false)) {
-                outStart = pos;
-                outEnd = end;
-                return true;
+        if (fromPos > text.size()) return false;
+
+        const size_t numStates = states_.size();
+        std::vector<int> cur, next;
+        cur.reserve(numStates);
+        next.reserve(numStates);
+        std::vector<size_t> curStart(numStates, std::numeric_limits<size_t>::max());
+        std::vector<size_t> nextStart(numStates, std::numeric_limits<size_t>::max());
+        std::vector<int> vis(numStates, 0);
+        int gen = 1;
+
+        auto addState = [&](std::vector<int>& list, std::vector<size_t>& startArr,
+                            int s, size_t startPos, size_t pos, auto& self) -> void {
+            if (s < 0) return;
+            size_t idx = static_cast<size_t>(s);
+            if (vis[idx] == gen) {
+                if (startPos >= startArr[idx]) return;
+                startArr[idx] = startPos;
+            } else {
+                vis[idx] = gen;
+                startArr[idx] = startPos;
+                const State& st = states_[idx];
+                if (st.kind == StateKind::CHAR || st.kind == StateKind::MATCH) {
+                    list.push_back(s);
+                    return;
+                }
             }
+            const State& st = states_[idx];
+            if (st.kind == StateKind::SPLIT) {
+                self(list, startArr, st.out1, startPos, pos, self);
+                self(list, startArr, st.out2, startPos, pos, self);
+            } else if (st.kind == StateKind::ANCHOR_START) {
+                if (pos == 0) self(list, startArr, st.out1, startPos, pos, self);
+            } else if (st.kind == StateKind::ANCHOR_END) {
+                if (pos == text.size()) self(list, startArr, st.out1, startPos, pos, self);
+            }
+        };
+
+        bool matched = false;
+        size_t bestStart = 0;
+        size_t bestEnd = 0;
+
+        for (size_t pos = fromPos; pos <= text.size(); ++pos) {
+            if (!matched) {
+                // Seed a new match attempt starting at `pos` while keeping existing active threads.
+                gen++;
+                for (int s : cur) {
+                    vis[static_cast<size_t>(s)] = gen;
+                }
+                addState(cur, curStart, startState_, pos, pos, addState);
+            }
+
+            for (int s : cur) {
+                if (states_[static_cast<size_t>(s)].kind == StateKind::MATCH) {
+                    size_t st = curStart[static_cast<size_t>(s)];
+                    if (!matched || st < bestStart || (st == bestStart && pos > bestEnd)) {
+                        matched = true;
+                        bestStart = st;
+                        bestEnd = pos;
+                    }
+                }
+            }
+
+            if (pos == text.size()) break;
+
+            uint8_t ch = static_cast<uint8_t>(text[pos]);
+            next.clear();
+            gen++;
+            for (int s : cur) {
+                size_t idx = static_cast<size_t>(s);
+                if (matched && curStart[idx] > bestStart) continue;
+                const State& st = states_[idx];
+                if (st.kind == StateKind::CHAR && st.cc.matches(ch)) {
+                    addState(next, nextStart, st.out1, curStart[idx], pos + 1, addState);
+                }
+            }
+            cur.swap(next);
+            curStart.swap(nextStart);
+            if (matched && cur.empty()) break;
+        }
+
+        if (matched) {
+            outStart = bestStart;
+            outEnd = bestEnd;
+            return true;
         }
         return false;
     }
@@ -764,6 +780,9 @@ bool populateDataStdlibModule(Interpreter&,
             bool afterQuote = false;
 
             auto finishField = [&]() {
+                if (curRow->size() >= kMaxCsvCols) {
+                    throw DragonError(ErrorCategory::Runtime, sp, "csv.parse() exceeded 1000-column limit");
+                }
                 curRow->push_back(Value(field));
                 field.clear();
                 fieldQuoted = false;
@@ -870,28 +889,46 @@ bool populateDataStdlibModule(Interpreter&,
                 throw DragonError(ErrorCategory::Runtime, sp, "csv.stringify() exceeded 100000-row limit");
             }
             std::ostringstream oss;
+            size_t outLen = 0;
+            auto appendStr = [&](const std::string& chunk) {
+                if (outLen + chunk.size() > kMaxCsvBytes) {
+                    throw DragonError(ErrorCategory::Runtime, sp, "csv.stringify() output exceeds 16 MiB limit");
+                }
+                oss << chunk;
+                outLen += chunk.size();
+            };
+            auto appendChar = [&](char ch) {
+                if (outLen + 1 > kMaxCsvBytes) {
+                    throw DragonError(ErrorCategory::Runtime, sp, "csv.stringify() output exceeds 16 MiB limit");
+                }
+                oss << ch;
+                outLen += 1;
+            };
             for (size_t r = 0; r < rows.size(); ++r) {
                 if (!rows[r].isList()) throw DragonError(ErrorCategory::Runtime, sp, "csv.stringify() each row must be a list");
                 const auto& row = *rows[r].asList();
+                if (row.size() > kMaxCsvCols) {
+                    throw DragonError(ErrorCategory::Runtime, sp, "csv.stringify() exceeded 1000-column limit");
+                }
                 for (size_t c = 0; c < row.size(); ++c) {
-                    if (c > 0) oss << delim;
+                    if (c > 0) appendChar(delim);
                     std::string s = row[c].isString() ? row[c].asString() : row[c].toString();
                     bool needQuote = s.find(delim) != std::string::npos ||
                                      s.find('"') != std::string::npos ||
                                      s.find('\n') != std::string::npos ||
                                      s.find('\r') != std::string::npos;
                     if (needQuote) {
-                        oss << '"';
+                        appendChar('"');
                         for (char ch : s) {
-                            if (ch == '"') oss << "\"\"";
-                            else oss << ch;
+                            if (ch == '"') appendStr("\"\"");
+                            else appendChar(ch);
                         }
-                        oss << '"';
+                        appendChar('"');
                     } else {
-                        oss << s;
+                        appendStr(s);
                     }
                 }
-                if (r + 1 < rows.size()) oss << '\n';
+                if (r + 1 < rows.size()) appendChar('\n');
             }
             return Value(oss.str());
         });
@@ -951,21 +988,34 @@ bool populateDataStdlibModule(Interpreter&,
             const std::string& text = args[1].asString();
             const std::string& repl = args[2].asString();
             std::ostringstream out;
+            size_t outLen = 0;
             size_t pos = 0;
             size_t count = 0;
+            auto appendSlice = [&](size_t off, size_t len) {
+                if (outLen + len > kMaxRegexOutputLen) {
+                    throw DragonError(ErrorCategory::Runtime, sp, "regex.replace() output exceeds 16 MiB limit");
+                }
+                out.write(text.data() + off, static_cast<std::streamsize>(len));
+                outLen += len;
+            };
             while (pos <= text.size() && count < kMaxRegexMatches) {
                 size_t s = 0, e = 0;
                 if (!re.findNext(text, pos, s, e)) break;
-                out << text.substr(pos, s - pos) << repl;
+                appendSlice(pos, s - pos);
+                if (outLen + repl.size() > kMaxRegexOutputLen) {
+                    throw DragonError(ErrorCategory::Runtime, sp, "regex.replace() output exceeds 16 MiB limit");
+                }
+                out << repl;
+                outLen += repl.size();
                 count++;
                 if (e == s) {
-                    if (s < text.size()) out << text[s];
+                    if (s < text.size()) appendSlice(s, 1);
                     pos = s + 1;
                 } else {
                     pos = e;
                 }
             }
-            if (pos < text.size()) out << text.substr(pos);
+            if (pos < text.size()) appendSlice(pos, text.size() - pos);
             return Value(out.str());
         });
         addFn(mod, "split", 2, 3, [](Interpreter&, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
@@ -1044,27 +1094,35 @@ bool populateDataStdlibModule(Interpreter&,
             auto xs = extractNumericList(args[0], "statistics.variance", sp);
             double mean = 0.0;
             double m2 = welfordM2(xs, mean);
-            return Value(m2 / static_cast<double>(xs.size()));
+            double var = m2 / static_cast<double>(xs.size());
+            if (!std::isfinite(var)) throw DragonError(ErrorCategory::Runtime, sp, "statistics.variance() overflow");
+            return Value(var);
         });
         addFn(mod, "sample_variance", 1, 1, [](Interpreter&, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
             auto xs = extractNumericList(args[0], "statistics.sample_variance", sp);
             if (xs.size() < 2) throw DragonError(ErrorCategory::Runtime, sp, "statistics.sample_variance() requires at least 2 elements");
             double mean = 0.0;
             double m2 = welfordM2(xs, mean);
-            return Value(m2 / static_cast<double>(xs.size() - 1));
+            double var = m2 / static_cast<double>(xs.size() - 1);
+            if (!std::isfinite(var)) throw DragonError(ErrorCategory::Runtime, sp, "statistics.sample_variance() overflow");
+            return Value(var);
         });
         addFn(mod, "stddev", 1, 1, [](Interpreter&, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
             auto xs = extractNumericList(args[0], "statistics.stddev", sp);
             double mean = 0.0;
             double m2 = welfordM2(xs, mean);
-            return Value(std::sqrt(m2 / static_cast<double>(xs.size())));
+            double sd = std::sqrt(m2 / static_cast<double>(xs.size()));
+            if (!std::isfinite(sd)) throw DragonError(ErrorCategory::Runtime, sp, "statistics.stddev() overflow");
+            return Value(sd);
         });
         addFn(mod, "sample_stddev", 1, 1, [](Interpreter&, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
             auto xs = extractNumericList(args[0], "statistics.sample_stddev", sp);
             if (xs.size() < 2) throw DragonError(ErrorCategory::Runtime, sp, "statistics.sample_stddev() requires at least 2 elements");
             double mean = 0.0;
             double m2 = welfordM2(xs, mean);
-            return Value(std::sqrt(m2 / static_cast<double>(xs.size() - 1)));
+            double sd = std::sqrt(m2 / static_cast<double>(xs.size() - 1));
+            if (!std::isfinite(sd)) throw DragonError(ErrorCategory::Runtime, sp, "statistics.sample_stddev() overflow");
+            return Value(sd);
         });
         addFn(mod, "percentile", 2, 2, [](Interpreter&, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
             auto xs = extractNumericList(args[0], "statistics.percentile", sp);

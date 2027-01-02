@@ -40,7 +40,7 @@
 | Phase 4 M2 | VM Execution & Memory Optimization | DONE | PR #23 merged (`bc64a96`); zero-copy spans, in-place `int64` fast paths, 2x–3.9x speedups |
 | Phase 4 M3 | Performance Benchmarking & Acceptance | DONE | `v0.2.0` vs current matrix, peak RSS, 20.5k fuzz, fast-path coverage, 19 demos |
 | Release | Dragon `v0.3.0` Finalization | DONE | Version declarations finalized, source release prepared (no precompiled binaries) |
-| Phase 5 M1 | Data Processing, Encoding & Utility Stdlib | DONE | Added `std/bytes`, `std/encoding`, `std/csv`, `std/regex`, `std/statistics` (15 stdlib modules total), expanded `std/strings`/`std/collections`/`std/math`, fixed `std/json` cycle & `round()` bugs, 25.5k fuzz, 24 demos |
+| Phase 5 M1 | Data Processing, Encoding & Utility Stdlib | DONE | Added `std/bytes`, `std/encoding`, `std/csv`, `std/regex`, `std/statistics` (15 stdlib modules total), expanded `std/strings`/`std/collections`/`std/math`, fixed `std/json` cycle & `round()` bugs, 26.5k fuzz, data-processing benchmarks, 24 demos |
 
 ## v0.2.0 Release Readiness Checklist
 

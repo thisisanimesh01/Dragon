@@ -1,0 +1,12 @@
+import "std/bytes" as b
+import "std/encoding" as enc
+import "std/strings" as s
+
+let payload = b.from_utf8(s.repeat("DragonHexPayload", 256))
+let checksum = 0
+for i in range(5) {
+    let encoded = enc.hex_encode(payload)
+    let decoded = enc.hex_decode(encoded)
+    checksum = checksum + b.len(decoded)
+}
+say checksum

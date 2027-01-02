@@ -111,7 +111,7 @@ fn_expr        ::= 'fn' '(' param_list? ')' ( block_stmt | '=>' expression )
 
 ## 4. Type System, Equality & Semantics
 
-- **Types**: `int` (`int64_t`), `float` (`double`), `bool`, `string` (UTF-8), `null`, `list`, `map`, `function`, `struct_type`, `struct_instance`, `module`.
+- **Types**: `int` (`int64_t`), `float` (`double`), `bool`, `string` (UTF-8), `null`, `list`, `map`, `function`, `struct_type`, `struct_instance`, `module`. Binary data in `std/bytes` and `std/encoding` is represented as a bounded `list<int>` with byte elements in `0..255` (up to 16 MiB) to preserve core type compatibility.
 - **Exact Numeric Comparison**: `int` and `float` compare via exact 64-bit integer / IEEE-754 comparison (`compareNumbers`), without lossy `double` rounding of `int64_t`. `NaN` comparisons return `false` for `==`, `<`, `<=`, `>`, `>=`, and `true` for `!=`.
 - **Cyclic List Prevention**: Direct or indirect list reference cycles via `push()` or `list[i] = val` are rejected with a Runtime Error.
 - **Unicode & Indexing**: `len(s)` and `s[i]` operate on UTF-8 bytes for O(1) indexing and v0.1.0 compatibility; `utf8_len(s)`, `utf8_at(s, i)`, `utf8_slice(s, a, b)`, and `chars(s)` operate on Unicode codepoints. Negative indices `a[-1]` are rejected as out-of-bounds.

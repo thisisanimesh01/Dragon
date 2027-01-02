@@ -365,8 +365,8 @@ int main() {
         }
     }
 
-    // 5,000 targeted Phase 5 M1 data-processing fuzz & 3-way differential iterations
-    for (int iter = 0; iter < 5000; ++iter) {
+    // 6,000 targeted Phase 5 M1 data-processing fuzz & 3-way differential iterations
+    for (int iter = 0; iter < 6000; ++iter) {
         uint32_t seed = 0x5A5E0001u + static_cast<uint32_t>(iter);
         std::mt19937 rng5(seed);
         int kind = static_cast<int>(rng5() % 5);
@@ -398,12 +398,16 @@ int main() {
                       "say r[0][0]\nsay r[0][1]\n";
             }
         } else if (kind == 2) {
-            // std/regex bounded NFA patterns
-            static const char* kPats[] = {"^a+b$", "\\d+", "(ab|cd)+", "[a-z]+", "[bad"};
+            // std/regex bounded NFA patterns (including zero-length & replacement)
+            static const char* kPats[] = {"^a+b$", "\\d+", "(ab|cd)+", "[a-z]+", "[bad", "", "a*"};
             static const char* kInputs[] = {"aaab", "x123y", "abcdab", "hello", "a"};
-            const char* p = kPats[rng5() % 5];
+            const char* p = kPats[rng5() % 7];
             const char* inp = kInputs[rng5() % 5];
-            src = std::string("import \"std/regex\" as r\nsay r.is_match(\"") + p + "\", \"" + inp + "\")\n";
+            if (iter % 3 == 0) {
+                src = std::string("import \"std/regex\" as r\nsay r.replace(\"") + p + "\", \"" + inp + "\", \"X\")\n";
+            } else {
+                src = std::string("import \"std/regex\" as r\nsay r.is_match(\"") + p + "\", \"" + inp + "\")\n";
+            }
         } else if (kind == 3) {
             // std/statistics
             int a = static_cast<int>(rng5() % 100);
@@ -458,6 +462,6 @@ int main() {
         }
     }
 
-    std::cout << "Dragon fuzz smoke suite passed (25,500 deterministic seed iterations, 0 crashes).\n";
+    std::cout << "Dragon fuzz smoke suite passed (26,500 deterministic seed iterations, 0 crashes).\n";
     return 0;
 }
