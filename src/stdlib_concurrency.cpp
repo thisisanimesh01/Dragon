@@ -478,11 +478,15 @@ bool populateConcurrencyStdlibModule(Interpreter& interpreter,
             if (rt->tasks.size() >= kMaxTotalTasks) {
                 // Prune already-awaited terminal tasks before rejecting
                 for (auto it = rt->tasks.begin(); it != rt->tasks.end() && rt->tasks.size() >= kMaxTotalTasks;) {
-                    std::lock_guard<std::mutex> tlk(it->second->mu);
-                    if (it->second->awaited &&
-                        (it->second->state == TaskState::Completed ||
-                         it->second->state == TaskState::Failed ||
-                         it->second->state == TaskState::Cancelled)) {
+                    bool canPrune = false;
+                    {
+                        std::lock_guard<std::mutex> tlk(it->second->mu);
+                        canPrune = it->second->awaited &&
+                                   (it->second->state == TaskState::Completed ||
+                                    it->second->state == TaskState::Failed ||
+                                    it->second->state == TaskState::Cancelled);
+                    }
+                    if (canPrune) {
                         it = rt->tasks.erase(it);
                     } else {
                         ++it;
