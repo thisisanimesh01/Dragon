@@ -36,6 +36,7 @@ struct RuntimeConfig {
     bool useVmEngine = false;
     int vmOptLevel = 0;
     size_t taskNestingDepth = 0;
+    size_t maxWorkers = 4;
 };
 
 class Interpreter {

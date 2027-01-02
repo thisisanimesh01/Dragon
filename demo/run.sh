@@ -83,8 +83,8 @@ expected_exit_for() {
 extra_flags_for() {
     case "$1" in
         25_tcp_networking) echo "--allow-net-host 127.0.0.1" ;;
-        26_http_client|30_api_data_processing|35_concurrent_api_processing) echo "--allow-http-host 127.0.0.1" ;;
-        29_process_execution) echo "--allow-exec /bin/echo" ;;
+        26_http_client|30_api_data_processing|35_concurrent_api_processing|37_local_api_client) echo "--allow-http-host 127.0.0.1" ;;
+        29_process_execution|40_system_and_security_validation) echo "--allow-exec /bin/echo" ;;
         *) echo "" ;;
     esac
 }

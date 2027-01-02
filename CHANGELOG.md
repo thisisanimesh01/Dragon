@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Dragon v0.4.0 Release Candidate (Phase 5 M4 Acceptance)
+- **Standard Library Expansion (21 Modules)**:
+  - **Stable / Core Data & System**: `std/bytes`, `std/encoding`, `std/csv`, `std/regex` (Thompson NFA), `std/statistics`, `std/net`, `std/http` (`libcurl`/`WinHTTP` with TLS verification), `std/system`, `std/process` (non-shell), expanded `std/fs`, `std/path`, `std/strings`, `std/collections`, `std/math`, `std/json`.
+  - **Experimental Concurrency**: `std/task` and `std/channel` with isolated worker contexts, deep-copied transferable values, 32 MiB aggregate buffered memory cap, awaited-task pruning, cooperative cancellation, and `--max-workers <n>`.
+- **Security & Hardening**: Deny-by-default `RuntimePermissions` (`--allow-net`, `--allow-http`, `--allow-env`, `--allow-process`, `--read-only-fs`, `--deny-fs`) enforced identically across tree-walk and VM `-O0`/`-O1`; parent-side `argv`/`envp` preparation before `fork()` in `std/process`.
+- **Verification**: 48 unit tests, 45,500 deterministic fuzz/differential iterations, 40 demonstrations across 3 engines, ASan/UBSan/LSan clean, ThreadSanitizer CI + local clean.
+
 ## Unreleased (Phase 5 M3 — Experimental Concurrency)
 - **Isolated Task & Channel Modules (21 modules total)**: Added experimental `std/task` (`spawn`, `await`, `await_all`, `status`, `cancel`, `is_cancelled`) and `std/channel` (`create`, `send`, `receive`, `try_send`, `try_receive`, `close`, `is_closed`) in `src/stdlib_concurrency.h/cpp`.
 - **Isolation & Safety**: Worker tasks execute `"module::export"` entries in isolated `Interpreter`/`DragonVM` instances with inherited `RuntimePermissions`, deep-copied transferable values (rejecting closures/cyclic/native handles), bounded 4-worker pool, cooperative cancellation, and `thread_local` RNG in `std/random`.

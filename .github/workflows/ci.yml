@@ -114,6 +114,28 @@ jobs:
       - name: Run CTest with Sanitizers (including fuzz_smoke)
         run: ctest --test-dir build-asan --output-on-failure
 
+  tsan:
+    name: Linux Clang ThreadSanitizer
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install libcurl dev (Ubuntu)
+        run: sudo apt-get update && sudo apt-get install -y libcurl4-openssl-dev
+
+      - name: Configure CMake with ThreadSanitizer
+        env:
+          CC: clang
+          CXX: clang++
+        run: cmake -S . -B build-tsan -DCMAKE_BUILD_TYPE=Debug -DDRAGON_ENABLE_TSAN=ON
+
+      - name: Build
+        run: cmake --build build-tsan --parallel
+
+      - name: Run unit and CLI tests with ThreadSanitizer
+        run: ctest --test-dir build-tsan -R "unit_tests|cli_integration_tests" --output-on-failure
+
   vscode-extension:
     name: VS Code Extension (Syntax & VSIX)
     runs-on: ubuntu-latest

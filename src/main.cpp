@@ -70,7 +70,8 @@ void printHelp() {
               << "      --allow-process    Allow std/process child-process execution (deny by default)\n"
               << "      --allow-exec <exe> Allow std/process only for executable <exe> (repeatable)\n"
               << "      --read-only-fs     Deny filesystem write/modify/remove operations\n"
-              << "      --deny-fs          Deny all std/fs filesystem operations\n";
+              << "      --deny-fs          Deny all std/fs filesystem operations\n"
+              << "      --max-workers <n>  Set std/task worker pool size (1..8, default: 4)\n";
 }
 
 bool readFileChecked(const std::string& path, std::string& outContent, std::string& outErr) {
@@ -567,6 +568,15 @@ int main(int argc, char* argv[]) {
         if (arg == "--deny-fs") {
             runtimeConfig.permissions.allowFsRead = false;
             runtimeConfig.permissions.allowFsWrite = false;
+            continue;
+        }
+        if (arg == "--max-workers") {
+            size_t mw = 0;
+            if (i + 1 >= argc || !parseSizeArg(argv[++i], mw) || mw == 0 || mw > 8) {
+                std::cerr << "Invalid value for --max-workers (must be integer in 1..8)\n";
+                return 1;
+            }
+            runtimeConfig.maxWorkers = mw;
             continue;
         }
         if (!arg.empty() && arg[0] == '-') {
