@@ -8,7 +8,7 @@ Exit Code: 0
 Output:
 has_os=true
 has_arch=true
-version=0.3.0
+version=0.4.0
 cpu_ok=true
 monotonic_ok=true
 
@@ -17,7 +17,7 @@ Exit Code: 0
 Output:
 has_os=true
 has_arch=true
-version=0.3.0
+version=0.4.0
 cpu_ok=true
 monotonic_ok=true
 
@@ -26,6 +26,6 @@ Exit Code: 0
 Output:
 has_os=true
 has_arch=true
-version=0.3.0
+version=0.4.0
 cpu_ok=true
 monotonic_ok=true

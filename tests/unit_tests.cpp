@@ -2515,7 +2515,7 @@ say len(ips) >= 1
 import "std/system" as sys
 say len(sys.os()) > 0
 say len(sys.arch()) > 0
-say sys.version() == "0.3.0"
+say sys.version() == "0.4.0"
 say sys.cpu_count() >= 1
 say len(sys.cwd()) > 0
 say sys.monotonic_ms() >= 0

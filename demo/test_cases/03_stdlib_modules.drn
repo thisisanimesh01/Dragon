@@ -14,7 +14,7 @@ let squares = c.map([1, 2, 3, 4], fn(x) => x * x)
 let total = c.reduce(squares, fn(a, b) => a + b, 0)
 say "sum of squares = ${total}"
 
-let payload = json.stringify({"project": "Dragon", "version": "0.3.0", "items": [1, 2, 3]})
+let payload = json.stringify({"project": "Dragon", "version": "0.4.0", "items": [1, 2, 3]})
 say "json = ${payload}"
 let parsed = json.parse(payload)
 say "parsed project = ${parsed["project"]}"

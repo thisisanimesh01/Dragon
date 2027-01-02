@@ -1,4 +1,4 @@
-// Comprehensive v0.3.0 ecosystem demo: structs, lambdas, std/json, std/collections, try/catch
+// Comprehensive v0.4.0 ecosystem demo: structs, lambdas, std/json, std/collections, try/catch
 import "std/json" as json
 import "std/collections" as col
 
@@ -20,7 +20,7 @@ for t in high {
     say t.summary()
 }
 
-let payload = json.stringify({"project": "Dragon", "version": "0.3.0", "count": len(tasks)})
+let payload = json.stringify({"project": "Dragon", "version": "0.4.0", "count": len(tasks)})
 say payload
 
 try {

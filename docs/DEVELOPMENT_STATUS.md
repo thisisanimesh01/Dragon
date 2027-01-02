@@ -44,6 +44,7 @@
 | Phase 5 M2 | Networking, HTTP, Filesystem & System Stdlib | DONE | Added `RuntimePermissions`, `std/net`, `std/http`, `std/system`, `std/process` (19 stdlib modules total), expanded `std/fs` & `std/path`, 30.5k fuzz, system benchmarks, 30 demos |
 | Phase 5 M3 | Concurrency & Async Foundations | DONE | Added experimental `std/task` & `std/channel` (21 stdlib modules total), isolated worker pool, deep-copied transferable values, TSan + ASan clean, 35.5k fuzz, concurrency benchmarks, 35 demos |
 | Phase 5 M4 | Stdlib Integration & Release Acceptance | DONE | Audited all 21 modules, added 32 MiB aggregate buffer cap, awaited-task pruning, pre-fork argv/envp fix, Linux TSan CI job, 45.5k fuzz, 1/2/4-worker scaling, 40 demos, v0.4.0 acceptance matrix |
+| Release | Dragon `v0.4.0` Finalization | DONE | Version declarations finalized (`0.4.0`), source release prepared (no precompiled binaries) |
 
 ## v0.2.0 Release Readiness Checklist
 
