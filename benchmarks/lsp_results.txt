@@ -1,0 +1,9 @@
+Dragon LSP Benchmark Results
+OS: Darwin (arm64)
+Startup median: 9.193 ms
+Workspace index (20 files): 22.644 ms
+Peak child RSS: 23.27 MiB
+
+- small_10_funcs (43 lines, 679 B): didOpen=0.549 ms, didChange_med=0.394 ms, completion_med=0.25 ms, definition_med=0.032 ms
+- medium_100_funcs (403 lines, 6349 B): didOpen=3.072 ms, didChange_med=3.809 ms, completion_med=0.327 ms, definition_med=0.035 ms
+- large_400_funcs (1603 lines, 25849 B): didOpen=27.056 ms, didChange_med=28.351 ms, completion_med=0.681 ms, definition_med=0.046 ms

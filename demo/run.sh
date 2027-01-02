@@ -174,6 +174,10 @@ done
 printf '\nRan %d demonstrations (%d engine parity matches, %d differences, %d unexpected failures).\n' \
     "$total" "$parity_matches" "$parity_diffs" "$unexpected_failures"
 
+if [ -x "$(command -v python3)" ] && [ -f "$SCRIPT_DIR/lsp_verify.py" ]; then
+    python3 "$SCRIPT_DIR/lsp_verify.py" "$DRAGON_BIN" "$SCRIPT_DIR"
+fi
+
 if [ "$unexpected_failures" -ne 0 ]; then
     exit 1
 fi

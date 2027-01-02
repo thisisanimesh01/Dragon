@@ -1,0 +1,7 @@
+import "./fixtures/nav_helper.drn" as nav
+
+let subtotal = 100.0
+let total = nav.add_tax(subtotal, 0.15)
+let item = nav.InvoiceItem("Notebook", total)
+say item.name
+say item.price

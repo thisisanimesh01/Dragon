@@ -1436,7 +1436,7 @@ TEST_CASE(phase3_m3_ast_lsp_and_tooling_coverage) {
             frameMsg("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"uri\":\"file:///a.drn\",\"text\":\"def foo() { return 1 }\\nstruct Bar { x }\\nlet z = 2\"}}") +
             frameMsg("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/documentSymbol\",\"params\":{\"uri\":\"file:///a.drn\"}}") +
             frameMsg("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"textDocument/completion\"}") +
-            frameMsg("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"textDocument/hover\"}") +
+            frameMsg("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"file:///a.drn\"},\"position\":{\"line\":0,\"character\":4}}}") +
             frameMsg("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"textDocument/definition\"}") +
             frameMsg("{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"unknown/method\"}") +
             frameMsg("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didChange\",\"params\":{\"uri\":\"file:///a.drn\",\"text\":\"let bad = \"}}") +
@@ -2929,6 +2929,265 @@ http.get("https://127.0.0.1:" + str(p) + "/", {"timeout_ms": 500})
         fs::remove_all(tmpDir, ec);
     }
 #endif
+}
+
+TEST_CASE(phase6_m1_advanced_lsp) {
+    // 1. UTF-8 / UTF-16 position conversion (ASCII, 3-byte BMP, 4-byte non-BMP emoji, CRLF)
+    {
+        const std::string line = "let s = \"😀aé\"";
+        // '😀' is at byte 9..13 (4 UTF-8 bytes, 2 UTF-16 code units)
+        require(lsp::utf8ColToUtf16(line, 9) == 9, "utf8->utf16 before emoji");
+        require(lsp::utf8ColToUtf16(line, 13) == 11, "utf8->utf16 after emoji");
+        require(lsp::utf16ColToUtf8(line, 11) == 13, "utf16->utf8 after emoji");
+        require(lsp::utf8ColToUtf16(line, 14) == 12, "utf8->utf16 after 'a'");
+        require(lsp::utf8ColToUtf16(line, 16) == 13, "utf8->utf16 after 'é'");
+
+        lsp::LineIndex idx;
+        idx.build("let a = \"😀\"\r\nlet b = 2\r\n");
+        require(idx.lineCount() == 3, "CRLF line count");
+        auto pos = idx.offsetToPos(idx.lineStarts[1] + 4, lsp::PositionEncoding::Utf16);
+        require(pos.line == 1 && pos.character == 4, "CRLF line 1 offset");
+    }
+
+    // 2. Standard library metadata completeness (all 21 modules)
+    {
+        const auto& mods = allStdlibModuleMetadata();
+        require(mods.size() == 21, "stdlib metadata covers all 21 modules");
+        require(findStdlibModuleMetadata("std/math") != nullptr, "std/math metadata");
+        require(findStdlibModuleMetadata("std/task") != nullptr, "std/task metadata");
+        require(findStdlibModuleMetadata("std/channel") != nullptr, "std/channel metadata");
+        require(findStdlibFunctionMetadata("std/json", "parse") != nullptr, "std/json.parse metadata");
+        require(findStdlibFunctionMetadata("std/http", "get") != nullptr, "std/http.get metadata");
+    }
+
+    // 3. Full LSP lifecycle, encoding negotiation, cancellation, error codes, didChange/didClose
+    {
+        DragonLspServer srv;
+        std::ostringstream out;
+
+        std::string initResp = srv.handleMessage(
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{"
+            "\"capabilities\":{\"general\":{\"positionEncodings\":[\"utf-8\",\"utf-16\"]},"
+            "\"textDocument\":{\"completion\":{\"completionItem\":{\"snippetSupport\":true}}}}}}",
+            out);
+        require(initResp.find("\"positionEncoding\":\"utf-8\"") != std::string::npos, "negotiated utf-8");
+        require(initResp.find("\"semanticTokensProvider\"") != std::string::npos, "semanticTokensProvider");
+        require(initResp.find("\"signatureHelpProvider\"") != std::string::npos, "signatureHelpProvider");
+        require(initResp.find("\"renameProvider\"") != std::string::npos, "renameProvider");
+
+        srv.handleMessage("{\"jsonrpc\":\"2.0\",\"method\":\"initialized\",\"params\":{}}", out);
+
+        // Cancel request
+        srv.handleMessage("{\"jsonrpc\":\"2.0\",\"method\":\"$/cancelRequest\",\"params\":{\"id\":99}}", out);
+        std::string cancelResp = srv.handleMessage(
+            "{\"jsonrpc\":\"2.0\",\"id\":99,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"file:///x.drn\"},\"position\":{\"line\":0,\"character\":0}}}",
+            out);
+        require(cancelResp.find("-32800") != std::string::npos, "cancelled request returns -32800");
+
+        // Malformed JSON / invalid request / unknown method / oversized body
+        std::string parseErr = srv.handleMessage("{not valid json", out);
+        require(parseErr.find("-32700") != std::string::npos, "parse error -32700");
+        std::string invReq = srv.handleMessage("{\"jsonrpc\":\"2.0\",\"id\":2}", out);
+        require(invReq.find("-32600") != std::string::npos, "invalid request -32600");
+        std::string unkMeth = srv.handleMessage("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"nope/foo\"}", out);
+        require(unkMeth.find("-32601") != std::string::npos, "unknown method -32601");
+        std::string huge(DragonLspServer::kMaxMessageBytes + 16, ' ');
+        std::string hugeResp = srv.handleMessage(huge, out);
+        require(hugeResp.find("-32600") != std::string::npos, "oversized message rejected");
+
+        // didOpen, incremental didChange, stale version ignored, didClose clears diagnostics
+        std::ostringstream diagStream;
+        srv.handleMessage(
+            "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{"
+            "\"uri\":\"file:///inc.drn\",\"version\":2,\"text\":\"let alpha = 10\\n\"}}}",
+            diagStream);
+        srv.handleMessage(
+            "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didChange\",\"params\":{"
+            "\"textDocument\":{\"uri\":\"file:///inc.drn\",\"version\":1},"
+            "\"contentChanges\":[{\"text\":\"broken =\"}]}}",
+            diagStream);
+        require(diagStream.str().find("syntax-error") == std::string::npos, "stale version ignored");
+
+        srv.handleMessage(
+            "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didChange\",\"params\":{"
+            "\"textDocument\":{\"uri\":\"file:///inc.drn\",\"version\":3},"
+            "\"contentChanges\":[{\"range\":{\"start\":{\"line\":0,\"character\":12},\"end\":{\"line\":0,\"character\":14}},\"text\":\"42\"}]}}",
+            diagStream);
+
+        std::ostringstream closeStream;
+        srv.handleMessage(
+            "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didClose\",\"params\":{\"textDocument\":{\"uri\":\"file:///inc.drn\"}}}",
+            closeStream);
+        require(closeStream.str().find("\"diagnostics\":[]") != std::string::npos, "didClose clears diagnostics");
+    }
+
+    // 4. Scope-aware completion, hover, signatureHelp, definition, references (shadowing), semanticTokens, rename, codeAction
+    {
+        namespace fs = std::filesystem;
+        fs::path tmpDir = fs::temp_directory_path() / "dragon_p6m1_lsp_ws";
+        std::error_code ec;
+        fs::remove_all(tmpDir, ec);
+        fs::create_directories(tmpDir);
+
+        fs::path helperPath = tmpDir / "helper.drn";
+        {
+            std::ofstream hf(helperPath);
+            hf << "export def compute(a, b) {\n"
+                  "    return a + b\n"
+                  "}\n";
+        }
+        fs::path mainPath = tmpDir / "main.drn";
+        const std::string mainSrc =
+            "import \"std/math\" as m\n"
+            "import \"./helper.drn\" as h\n"
+            "struct Point { x, y }\n"
+            "let val = 10\n"
+            "def addOne(val) {\n"
+            "    let p = Point(1, 2)\n"
+            "    return val + p.x\n"
+            "}\n"
+            "let res = m.pow(2, 3) + h.compute(val, 5)\n";
+        {
+            std::ofstream mf(mainPath);
+            mf << mainSrc;
+        }
+
+        DragonLspServer srv;
+        std::ostringstream out;
+        std::string rootUri = lsp::pathToUri(tmpDir.string());
+        std::string mainUri = lsp::pathToUri(mainPath.string());
+        std::string helperUri = lsp::pathToUri(helperPath.string());
+
+        srv.handleMessage(
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{"
+            "\"rootUri\":\"" + rootUri + "\","
+            "\"capabilities\":{\"textDocument\":{\"completion\":{\"completionItem\":{\"snippetSupport\":true}}}}}}",
+            out);
+        srv.handleMessage(
+            "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{"
+            "\"uri\":\"" + mainUri + "\",\"version\":1,\"text\":\"" +
+            [&]() {
+                std::string esc;
+                for (char c : mainSrc) {
+                    if (c == '"') esc += "\\\"";
+                    else if (c == '\n') esc += "\\n";
+                    else esc += c;
+                }
+                return esc;
+            }() + "\"}}}",
+            out);
+
+        // Hover on m.pow (line 8, char 12)
+        std::string hov = srv.handleMessage(
+            "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/hover\",\"params\":{"
+            "\"textDocument\":{\"uri\":\"" + mainUri + "\"},\"position\":{\"line\":8,\"character\":12}}}",
+            out);
+        require(hov.find("pow(base, exp)") != std::string::npos && hov.find("std/math") != std::string::npos,
+                "hover shows stdlib math.pow doc");
+
+        // Signature help inside m.pow(2, 3) (line 8, char 19 -> second arg)
+        std::string sig = srv.handleMessage(
+            "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"textDocument/signatureHelp\",\"params\":{"
+            "\"textDocument\":{\"uri\":\"" + mainUri + "\"},\"position\":{\"line\":8,\"character\":19}}}",
+            out);
+        require(sig.find("pow(base, exp)") != std::string::npos && sig.find("\"activeParameter\":1") != std::string::npos,
+                "signatureHelp detects activeParameter 1");
+
+        // Cross-file definition on h.compute (line 8, char 27)
+        std::string def = srv.handleMessage(
+            "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"textDocument/definition\",\"params\":{"
+            "\"textDocument\":{\"uri\":\"" + mainUri + "\"},\"position\":{\"line\":8,\"character\":27}}}",
+            out);
+        require(def.find(helperUri) != std::string::npos, "cross-file definition navigates to helper.drn");
+
+        // References on outer `val` (line 3, char 5) must NOT include inner param `val` (line 4/6)
+        std::string refs = srv.handleMessage(
+            "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"textDocument/references\",\"params\":{"
+            "\"textDocument\":{\"uri\":\"" + mainUri + "\"},\"position\":{\"line\":3,\"character\":5},"
+            "\"context\":{\"includeDeclaration\":true}}}",
+            out);
+        require(refs.find("\"line\":3") != std::string::npos, "refs includes outer decl");
+        require(refs.find("\"line\":8") != std::string::npos, "refs includes outer use");
+        require(refs.find("\"line\":6") == std::string::npos, "refs excludes shadowed param");
+
+        // Rename outer `val` -> `total` (only lines 3 and 8)
+        std::string ren = srv.handleMessage(
+            "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"textDocument/rename\",\"params\":{"
+            "\"textDocument\":{\"uri\":\"" + mainUri + "\"},\"position\":{\"line\":3,\"character\":5},"
+            "\"newName\":\"total\"}}",
+            out);
+        require(ren.find("\"newText\":\"total\"") != std::string::npos, "rename produces edits");
+        require(ren.find("\"line\":6") == std::string::npos, "rename preserves lexical identity");
+
+        // Rename conflict (`res` already in scope 0)
+        std::string renConflict = srv.handleMessage(
+            "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"textDocument/rename\",\"params\":{"
+            "\"textDocument\":{\"uri\":\"" + mainUri + "\"},\"position\":{\"line\":3,\"character\":5},"
+            "\"newName\":\"res\"}}",
+            out);
+        require(renConflict.find("\"error\"") != std::string::npos, "rename detects conflict");
+
+        // Semantic tokens & workspace symbols
+        std::string semTok = srv.handleMessage(
+            "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"textDocument/semanticTokens/full\",\"params\":{"
+            "\"textDocument\":{\"uri\":\"" + mainUri + "\"}}}",
+            out);
+        require(semTok.find("\"data\":[") != std::string::npos, "semanticTokens returns data");
+
+        std::string wsSym = srv.handleMessage(
+            "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"workspace/symbol\",\"params\":{\"query\":\"comp\"}}",
+            out);
+        require(wsSym.find("compute") != std::string::npos, "workspace/symbol finds helper.drn symbol");
+
+        // Completion on `m.`
+        srv.handleMessage(
+            "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{"
+            "\"uri\":\"file:///comp.drn\",\"version\":1,\"text\":\"import \\\"std/math\\\" as m\\nm.\"}}} ",
+            out);
+        std::string comp = srv.handleMessage(
+            "{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"textDocument/completion\",\"params\":{"
+            "\"textDocument\":{\"uri\":\"file:///comp.drn\"},\"position\":{\"line\":1,\"character\":2}}}",
+            out);
+        require(comp.find("\"label\":\"sqrt\"") != std::string::npos, "completion on m. returns std/math exports");
+
+        // Code action on unknown stdlib typo `std/ma`
+        srv.handleMessage(
+            "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{"
+            "\"uri\":\"file:///fix.drn\",\"version\":1,\"text\":\"import \\\"std/ma\\\" as m\\n\"}}}",
+            out);
+        std::string acts = srv.handleMessage(
+            "{\"jsonrpc\":\"2.0\",\"id\":11,\"method\":\"textDocument/codeAction\",\"params\":{"
+            "\"textDocument\":{\"uri\":\"file:///fix.drn\"},\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":16}}}}",
+            out);
+        require(acts.find("std/math") != std::string::npos, "codeAction suggests std/math");
+
+        // Security negative test: analyzing side-effecting Dragon code NEVER executes it
+        fs::path sideEffectFile = tmpDir / "should_not_exist.txt";
+        std::string evilCode =
+            "import \"std/fs\" as fs\n"
+            "import \"std/process\" as proc\n"
+            "import \"std/http\" as http\n"
+            "fs.writeFile(\"" + sideEffectFile.string() + "\", \"pwned\")\n"
+            "proc.run(\"/bin/echo\", [\"pwned\"])\n"
+            "http.get(\"http://127.0.0.1:9999/\")\n";
+        std::ostringstream evilOut;
+        srv.handleMessage(
+            "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{"
+            "\"uri\":\"" + lsp::pathToUri((tmpDir / "evil.drn").string()) + "\",\"version\":1,\"text\":\"" +
+            [&]() {
+                std::string esc;
+                for (char c : evilCode) {
+                    if (c == '"') esc += "\\\"";
+                    else if (c == '\n') esc += "\\n";
+                    else esc += c;
+                }
+                return esc;
+            }() + "\"}}}",
+            evilOut);
+        require(!fs::exists(sideEffectFile, ec), "LSP analysis must never execute Dragon code");
+
+        fs::remove_all(tmpDir, ec);
+    }
 }
 
 } // namespace

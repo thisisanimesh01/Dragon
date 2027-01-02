@@ -3,6 +3,8 @@
 #include "diagnostic.h"
 #include "interpreter.h"
 #include "lexer.h"
+#include "lsp.h"
+#include "lsp_analysis.h"
 #include "parser.h"
 #include "pkg_manager.h"
 #include "semantic.h"
@@ -499,6 +501,72 @@ int main() {
         }
     }
 
-    std::cout << "Dragon fuzz smoke suite passed (45,500 deterministic seed iterations, 0 crashes).\n";
+    // 6. Phase 6 M1 LSP protocol, JSON-RPC, Unicode, and incomplete-source fuzzing (5,000 iterations)
+    std::mt19937_64 rng6(0x6D316C7370ULL);
+    for (int iter = 0; iter < 5000; ++iter) {
+        int mode = iter % 4;
+        if (mode == 0) {
+            // Malformed LSP framing + partial EOF fuzzing
+            static const char* kHeaders[] = {
+                "Content-Length: abc\r\n\r\n{}",
+                "Content-Length: 999999999\r\n\r\n",
+                "X-Bad-Header\r\n\r\n",
+                "Content-Length: 10\r\n\r\n{",
+                "Content-Length: 2\r\n\r\n{}"
+            };
+            std::istringstream in(kHeaders[rng6() % 5]);
+            std::ostringstream out;
+            DragonLspServer srv;
+            srv.run(in, out);
+        } else if (mode == 1) {
+            // Random / malformed JSON-RPC payloads
+            std::string body;
+            size_t len = 1 + (rng6() % 64);
+            for (size_t k = 0; k < len; ++k) {
+                body.push_back(static_cast<char>(32 + (rng6() % 95)));
+            }
+            DragonLspServer srv;
+            std::ostringstream out;
+            srv.handleMessage(body, out);
+        } else if (mode == 2) {
+            // Unicode / UTF-16 / CRLF round-trip & position conversion fuzzing
+            std::string line = "let s = \"";
+            static const char* kChars[] = {"a", "é", "中", "😀", "🚀"};
+            for (int k = 0; k < 6; ++k) line += kChars[rng6() % 5];
+            line += "\"\r\nlet x = 1\r\n";
+            lsp::LineIndex idx;
+            idx.build(line);
+            size_t off = rng6() % (line.size() + 1);
+            auto pos = idx.offsetToPos(off, lsp::PositionEncoding::Utf16);
+            size_t back = idx.posToOffset(pos, lsp::PositionEncoding::Utf16);
+            if (back > line.size()) {
+                std::cerr << "Phase 6 M1 fuzz position out of bounds iter " << iter << "\n";
+                return 1;
+            }
+        } else {
+            // Incomplete / malformed Dragon source static analysis + LSP queries
+            static const char* kSnippets[] = {
+                "import \"std/",
+                "import \"std/math\" as m\nm.",
+                "def foo(a, b) {\n  let x = a +\n",
+                "struct P { x, y }\nlet p = P(1, 2)\np.",
+                "let a = \"😀\"\nlet b = a + "
+            };
+            std::string src = kSnippets[rng6() % 5];
+            if (iter % 8 == 0) src.push_back(static_cast<char>('a' + (rng6() % 26)));
+            lsp::WorkspaceIndex ws;
+            auto enc = (iter % 2 == 0) ? lsp::PositionEncoding::Utf16 : lsp::PositionEncoding::Utf8;
+            ws.openDocument("file:///fuzz.drn", src, iter + 1, enc);
+            lsp::LspPosition pos{0, rng6() % 20};
+            (void)ws.complete("file:///fuzz.drn", pos, enc, true);
+            (void)ws.hover("file:///fuzz.drn", pos, enc);
+            (void)ws.signatureHelp("file:///fuzz.drn", pos, enc);
+            (void)ws.definition("file:///fuzz.drn", pos, enc);
+            (void)ws.semanticTokens("file:///fuzz.drn", enc);
+            (void)ws.prepareRename("file:///fuzz.drn", pos, enc);
+        }
+    }
+
+    std::cout << "Dragon fuzz smoke suite passed (50,500 deterministic seed iterations, 0 crashes).\n";
     return 0;
 }
