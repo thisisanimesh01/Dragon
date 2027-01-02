@@ -1,0 +1,12 @@
+// Demo 28: Safe system information & monotonic timing (std/system)
+import "std/system" as sys
+
+say "has_os=" + str(len(sys.os()) > 0)
+say "has_arch=" + str(len(sys.arch()) > 0)
+say "version=" + sys.version()
+say "cpu_ok=" + str(sys.cpu_count() >= 1)
+
+let t0 = sys.monotonic_ms()
+sys.sleep_ms(5)
+let t1 = sys.monotonic_ms()
+say "monotonic_ok=" + str(t1 >= t0)

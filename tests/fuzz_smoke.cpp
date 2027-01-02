@@ -365,11 +365,11 @@ int main() {
         }
     }
 
-    // 6,000 targeted Phase 5 M1 data-processing fuzz & 3-way differential iterations
-    for (int iter = 0; iter < 6000; ++iter) {
+    // 10,000 targeted Phase 5 M1 + M2 data/net/http/fs/system/process fuzz & 3-way differential iterations
+    for (int iter = 0; iter < 10000; ++iter) {
         uint32_t seed = 0x5A5E0001u + static_cast<uint32_t>(iter);
         std::mt19937 rng5(seed);
-        int kind = static_cast<int>(rng5() % 5);
+        int kind = static_cast<int>(rng5() % 8);
         std::string src;
         if (kind == 0) {
             // std/bytes & std/encoding round-trip / malformed decode
@@ -416,13 +416,30 @@ int main() {
             src = "import \"std/statistics\" as st\n"
                   "let xs = [" + std::to_string(a) + "," + std::to_string(b) + "," + std::to_string(c) + "]\n"
                   "say st.count(xs)\nsay st.sum(xs)\nsay st.median(xs)\n";
-        } else {
+        } else if (kind == 4) {
             // std/collections & std/strings
             int x = static_cast<int>(rng5() % 5);
             int y = static_cast<int>(rng5() % 5);
             src = "import \"std/collections\" as col\nimport \"std/strings\" as s\n"
                   "say col.unique([" + std::to_string(x) + "," + std::to_string(y) + "," + std::to_string(x) + "])\n"
                   "say s.pad_left(\"" + std::to_string(x) + "\", 3, \"0\")\n";
+        } else if (kind == 5) {
+            // std/path & std/system safe queries
+            src = "import \"std/path\" as p\nimport \"std/system\" as sys\n"
+                  "say p.normalize(\"a/b/../c/" + std::to_string(rng5() % 10) + "\")\n"
+                  "say p.stem(\"file_" + std::to_string(rng5() % 10) + ".tar.gz\")\n"
+                  "say len(sys.os()) > 0\nsay sys.cpu_count() >= 1\n";
+        } else if (kind == 6) {
+            // std/http URL/header validation & deny-by-default parity
+            static const char* kUrls[] = {"file:///etc/passwd", "ftp://example.com", "http://127.0.0.1:80/", "http://bad host/"};
+            src = std::string("import \"std/http\" as h\nsay h.get(\"") + kUrls[rng5() % 4] + "\")\n";
+        } else {
+            // std/net & std/process deny-by-default parity
+            if (iter % 2 == 0) {
+                src = "import \"std/net\" as n\nsay n.connect(\"127.0.0.1\", " + std::to_string(rng5() % 70000) + ")\n";
+            } else {
+                src = "import \"std/process\" as pr\nsay pr.run(\"/bin/echo\", [\"x\"])\n";
+            }
         }
 
         auto run3 = [&](int mode, bool& threw) -> std::string {
@@ -462,6 +479,6 @@ int main() {
         }
     }
 
-    std::cout << "Dragon fuzz smoke suite passed (26,500 deterministic seed iterations, 0 crashes).\n";
+    std::cout << "Dragon fuzz smoke suite passed (30,500 deterministic seed iterations, 0 crashes).\n";
     return 0;
 }

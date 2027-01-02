@@ -63,4 +63,10 @@ DRAGON_BIN=./build-debug/dragon ./demo/run.sh
 - Keep `demo/` separate from the formal automated test suite in `tests/`.
 - Never create phase-specific or milestone-specific subdirectories inside `demo/`.
 - Re-run `./demo/run.sh` after every milestone or completed phase and commit updated `.drn` and `.txt` files together.
+- `25_tcp_networking.drn` – Bounded loopback TCP listener/client (`std/net` with `--allow-net-host 127.0.0.1`)
+- `26_http_client.drn` – Local HTTP fixture GET/POST client (`std/http` with `--allow-http-host 127.0.0.1`)
+- `27_filesystem_operations.drn` – Binary I/O, atomic writes, stat, copy, and cleanup (`std/fs`, `std/path`)
+- `28_system_information.drn` – OS, architecture, CPU count, and monotonic timing (`std/system`)
+- `29_process_execution.drn` – Non-shell child execution (`std/process` with `--allow-exec /bin/echo`)
+- `30_api_data_processing.drn` – Local HTTP CSV fetch → statistics → atomic JSON export
 - Never fabricate results or conceal failing demonstrations; record actual outputs and exit codes.

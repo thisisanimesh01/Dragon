@@ -25,7 +25,7 @@ make test
 - **Declarations**: `let` (mutable), `const` (immutable), `def` (functions with defaults & `...variadic`), `fn` (lambdas & `=>`), `struct` (records & `this` methods)
 - **Types**: `int` (`int64_t`), `float` (`double`), `bool`, `string` (UTF-8 + `"${expr}"` interpolation), `null`, `list`, `map` (`{k: v}`), `function`, `struct`, `module`
 - **Operators & Control Flow**: `+ - * / %`, `+= -= *= /= %=`, `< <= > >= == != in`, `&& || !`, slicing `[a:b]`, `if/else if/else`, `while`, `for ... in ...`, `break`, `continue`, `try/catch/finally/throw`
-- **Modules & Stdlib**: `import` / `export` with canonical path containment (`--sandbox-root`) and 15 stdlib modules (`std/math`, `std/strings`, `std/collections`, `std/json`, `std/path`, `std/fs`, `std/datetime`, `std/random`, `std/testing`, `std/io`, `std/bytes`, `std/encoding`, `std/csv`, `std/regex`, `std/statistics`)
+- **Modules & Stdlib**: `import` / `export` with canonical path containment (`--sandbox-root`), deny-by-default capability flags (`--allow-net`, `--allow-http`, `--allow-env`, `--allow-process`), and 19 stdlib modules (`std/math`, `std/strings`, `std/collections`, `std/json`, `std/path`, `std/fs`, `std/datetime`, `std/random`, `std/testing`, `std/io`, `std/bytes`, `std/encoding`, `std/csv`, `std/regex`, `std/statistics`, `std/net`, `std/http`, `std/system`, `std/process`)
 
 ## Developer Toolchain
 

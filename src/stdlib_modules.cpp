@@ -3,6 +3,7 @@
 #include "interpreter.h"
 #include "module_loader.h"
 #include "stdlib_data.h"
+#include "stdlib_system.h"
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -344,6 +345,9 @@ ModulePtr createStdlibModule(Interpreter& interpreter,
     mod->name = ModuleLoader::defaultAliasFor(name);
     mod->canonicalPath = name;
     if (populateDataStdlibModule(interpreter, name, mod, span)) {
+        return mod;
+    }
+    if (populateSystemStdlibModule(interpreter, name, mod, span)) {
         return mod;
     }
 
@@ -762,11 +766,50 @@ ModulePtr createStdlibModule(Interpreter& interpreter,
             if (!args[0].isString()) throw DragonError(ErrorCategory::Runtime, sp, "path.ext() expects a string");
             return Value(fs::path(args[0].asString()).extension().string());
         });
+        addBuiltin(mod, "stem", 1, 1, [](Interpreter&, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
+            if (!args[0].isString()) throw DragonError(ErrorCategory::Runtime, sp, "path.stem() expects a string");
+            return Value(fs::path(args[0].asString()).stem().string());
+        });
+        addBuiltin(mod, "normalize", 1, 1, [](Interpreter&, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
+            if (!args[0].isString()) throw DragonError(ErrorCategory::Runtime, sp, "path.normalize() expects a string");
+            return Value(fs::path(args[0].asString()).lexically_normal().string());
+        });
+        addBuiltin(mod, "is_abs", 1, 1, [](Interpreter&, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
+            if (!args[0].isString()) throw DragonError(ErrorCategory::Runtime, sp, "path.is_abs() expects a string");
+            return Value(fs::path(args[0].asString()).is_absolute());
+        });
+        addBuiltin(mod, "resolve", 1, 1, [](Interpreter& interp, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
+            if (!args[0].isString()) throw DragonError(ErrorCategory::Runtime, sp, "path.resolve() expects a string");
+            std::error_code ec;
+            fs::path canon = fs::weakly_canonical(fs::path(args[0].asString()), ec);
+            if (ec) throw DragonError(ErrorCategory::Runtime, sp, "path.resolve() failed: " + args[0].asString());
+            if (!interp.moduleLoader().isPathAllowed(canon.string())) {
+                throw DragonError(ErrorCategory::Runtime, sp,
+                                  "path.resolve() denied outside sandbox root: " + canon.string());
+            }
+            return Value(canon.string());
+        });
+        addBuiltin(mod, "relative", 2, 2, [](Interpreter&, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
+            if (!args[0].isString() || !args[1].isString()) {
+                throw DragonError(ErrorCategory::Runtime, sp, "path.relative() expects (string, string)");
+            }
+            return Value(fs::path(args[0].asString()).lexically_relative(fs::path(args[1].asString())).string());
+        });
         return mod;
     }
 
     if (name == "std/fs") {
-        auto checkFsPath = [](Interpreter& interp, const std::string& p, const SourceSpan& sp) -> std::string {
+        constexpr size_t kMaxFsBytes = 16ULL * 1024ULL * 1024ULL;
+        constexpr size_t kMaxDirEntries = 10000;
+
+        auto checkFsPath = [](Interpreter& interp, const std::string& p, bool needWrite, const SourceSpan& sp) -> std::string {
+            const auto& perms = interp.config().permissions;
+            if (!perms.allowFsRead) {
+                throw DragonError(ErrorCategory::Runtime, sp, "Filesystem access denied (--deny-fs)");
+            }
+            if (needWrite && !perms.allowFsWrite) {
+                throw DragonError(ErrorCategory::Runtime, sp, "Filesystem write denied (--read-only-fs)");
+            }
             std::error_code ec;
             fs::path canon = fs::weakly_canonical(fs::path(p), ec);
             if (ec) throw DragonError(ErrorCategory::Runtime, sp, "Invalid filesystem path: " + p);
@@ -776,30 +819,264 @@ ModulePtr createStdlibModule(Interpreter& interpreter,
             }
             return canon.string();
         };
+        auto extractFsBytes = [](const Value& v, const char* fnName, const SourceSpan& sp) -> std::vector<uint8_t> {
+            if (!v.isList()) throw DragonError(ErrorCategory::Runtime, sp, std::string(fnName) + "() expects a byte list");
+            const auto& vec = *v.asList();
+            if (vec.size() > kMaxFsBytes) {
+                throw DragonError(ErrorCategory::Runtime, sp, std::string(fnName) + "() exceeds 16 MiB limit");
+            }
+            std::vector<uint8_t> out;
+            out.reserve(vec.size());
+            for (const auto& el : vec) {
+                if (!el.isInt() || el.asInt() < 0 || el.asInt() > 255) {
+                    throw DragonError(ErrorCategory::Runtime, sp, std::string(fnName) + "() byte values must be ints in 0..255");
+                }
+                out.push_back(static_cast<uint8_t>(el.asInt()));
+            }
+            return out;
+        };
+
         addBuiltin(mod, "read_text", 1, 1, [checkFsPath](Interpreter& interp, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
             if (!args[0].isString()) throw DragonError(ErrorCategory::Runtime, sp, "fs.read_text() expects a string");
-            std::string p = checkFsPath(interp, args[0].asString(), sp);
-            std::ifstream f(p, std::ios::binary);
+            std::string p = checkFsPath(interp, args[0].asString(), false, sp);
+            std::ifstream f(p, std::ios::binary | std::ios::ate);
             if (!f.is_open()) throw DragonError(ErrorCategory::Runtime, sp, "Could not open file: " + p);
-            std::ostringstream ss;
-            ss << f.rdbuf();
-            return Value(ss.str());
+            std::streamsize sz = f.tellg();
+            if (sz < 0 || static_cast<size_t>(sz) > kMaxFsBytes) {
+                throw DragonError(ErrorCategory::Runtime, sp, "fs.read_text() file exceeds 16 MiB limit: " + p);
+            }
+            f.seekg(0, std::ios::beg);
+            std::string out(static_cast<size_t>(sz), '\0');
+            if (sz > 0 && !f.read(&out[0], sz)) {
+                throw DragonError(ErrorCategory::Runtime, sp, "Failed to read file: " + p);
+            }
+            return Value(std::move(out));
         });
         addBuiltin(mod, "write_text", 2, 2, [checkFsPath](Interpreter& interp, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
             if (!args[0].isString() || !args[1].isString()) {
                 throw DragonError(ErrorCategory::Runtime, sp, "fs.write_text() expects (string, string)");
             }
-            std::string p = checkFsPath(interp, args[0].asString(), sp);
+            if (args[1].asString().size() > kMaxFsBytes) {
+                throw DragonError(ErrorCategory::Runtime, sp, "fs.write_text() exceeds 16 MiB limit");
+            }
+            std::string p = checkFsPath(interp, args[0].asString(), true, sp);
             std::ofstream f(p, std::ios::binary | std::ios::trunc);
             if (!f.is_open()) throw DragonError(ErrorCategory::Runtime, sp, "Could not write file: " + p);
-            f << args[1].asString();
+            f.write(args[1].asString().data(), static_cast<std::streamsize>(args[1].asString().size()));
+            if (!f.good()) throw DragonError(ErrorCategory::Runtime, sp, "Failed writing file: " + p);
+            return Value(true);
+        });
+        addBuiltin(mod, "read_bytes", 1, 1, [checkFsPath](Interpreter& interp, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
+            if (!args[0].isString()) throw DragonError(ErrorCategory::Runtime, sp, "fs.read_bytes() expects a string");
+            std::string p = checkFsPath(interp, args[0].asString(), false, sp);
+            std::ifstream f(p, std::ios::binary | std::ios::ate);
+            if (!f.is_open()) throw DragonError(ErrorCategory::Runtime, sp, "Could not open file: " + p);
+            std::streamsize sz = f.tellg();
+            if (sz < 0 || static_cast<size_t>(sz) > kMaxFsBytes) {
+                throw DragonError(ErrorCategory::Runtime, sp, "fs.read_bytes() file exceeds 16 MiB limit: " + p);
+            }
+            f.seekg(0, std::ios::beg);
+            std::vector<uint8_t> buf(static_cast<size_t>(sz));
+            if (sz > 0 && !f.read(reinterpret_cast<char*>(buf.data()), sz)) {
+                throw DragonError(ErrorCategory::Runtime, sp, "Failed to read file: " + p);
+            }
+            auto list = std::make_shared<std::vector<Value>>();
+            list->reserve(buf.size());
+            for (uint8_t b : buf) list->push_back(Value(static_cast<int64_t>(b)));
+            return Value(list);
+        });
+        addBuiltin(mod, "write_bytes", 2, 2, [checkFsPath, extractFsBytes](Interpreter& interp, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
+            if (!args[0].isString()) throw DragonError(ErrorCategory::Runtime, sp, "fs.write_bytes() expects (string, list<int>)");
+            auto bytes = extractFsBytes(args[1], "fs.write_bytes", sp);
+            std::string p = checkFsPath(interp, args[0].asString(), true, sp);
+            std::ofstream f(p, std::ios::binary | std::ios::trunc);
+            if (!f.is_open()) throw DragonError(ErrorCategory::Runtime, sp, "Could not write file: " + p);
+            if (!bytes.empty()) f.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+            if (!f.good()) throw DragonError(ErrorCategory::Runtime, sp, "Failed writing file: " + p);
+            return Value(true);
+        });
+        addBuiltin(mod, "write_atomic", 2, 2, [checkFsPath, extractFsBytes](Interpreter& interp, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
+            if (!args[0].isString()) throw DragonError(ErrorCategory::Runtime, sp, "fs.write_atomic() expects (string, string|list<int>)");
+            std::vector<uint8_t> bytes;
+            if (args[1].isString()) {
+                if (args[1].asString().size() > kMaxFsBytes) {
+                    throw DragonError(ErrorCategory::Runtime, sp, "fs.write_atomic() exceeds 16 MiB limit");
+                }
+                bytes.assign(args[1].asString().begin(), args[1].asString().end());
+            } else {
+                bytes = extractFsBytes(args[1], "fs.write_atomic", sp);
+            }
+            std::string p = checkFsPath(interp, args[0].asString(), true, sp);
+            fs::path target(p);
+            std::string tmpName = target.filename().string() + ".tmp." +
+                                  std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+            fs::path tmpPath = target.parent_path() / tmpName;
+            {
+                std::ofstream f(tmpPath, std::ios::binary | std::ios::trunc);
+                if (!f.is_open()) throw DragonError(ErrorCategory::Runtime, sp, "fs.write_atomic() failed to open temp file");
+                if (!bytes.empty()) f.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+                f.flush();
+                if (!f.good()) {
+                    std::error_code rmEc;
+                    fs::remove(tmpPath, rmEc);
+                    throw DragonError(ErrorCategory::Runtime, sp, "fs.write_atomic() write failed");
+                }
+            }
+            std::error_code ec;
+            fs::rename(tmpPath, target, ec);
+            if (ec) {
+                std::error_code rmEc;
+                fs::remove(tmpPath, rmEc);
+                throw DragonError(ErrorCategory::Runtime, sp, "fs.write_atomic() rename failed: " + ec.message());
+            }
             return Value(true);
         });
         addBuiltin(mod, "exists", 1, 1, [checkFsPath](Interpreter& interp, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
             if (!args[0].isString()) throw DragonError(ErrorCategory::Runtime, sp, "fs.exists() expects a string");
-            std::string p = checkFsPath(interp, args[0].asString(), sp);
+            std::string p = checkFsPath(interp, args[0].asString(), false, sp);
             std::error_code ec;
             return Value(fs::exists(p, ec));
+        });
+        addBuiltin(mod, "is_file", 1, 1, [checkFsPath](Interpreter& interp, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
+            if (!args[0].isString()) throw DragonError(ErrorCategory::Runtime, sp, "fs.is_file() expects a string");
+            std::string p = checkFsPath(interp, args[0].asString(), false, sp);
+            std::error_code ec;
+            return Value(fs::is_regular_file(p, ec));
+        });
+        addBuiltin(mod, "is_dir", 1, 1, [checkFsPath](Interpreter& interp, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
+            if (!args[0].isString()) throw DragonError(ErrorCategory::Runtime, sp, "fs.is_dir() expects a string");
+            std::string p = checkFsPath(interp, args[0].asString(), false, sp);
+            std::error_code ec;
+            return Value(fs::is_directory(p, ec));
+        });
+        addBuiltin(mod, "is_symlink", 1, 1, [checkFsPath](Interpreter& interp, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
+            if (!args[0].isString()) throw DragonError(ErrorCategory::Runtime, sp, "fs.is_symlink() expects a string");
+            std::string p = checkFsPath(interp, args[0].asString(), false, sp);
+            std::error_code ec;
+            return Value(fs::is_symlink(fs::path(args[0].asString()), ec));
+        });
+        addBuiltin(mod, "stat", 1, 1, [checkFsPath](Interpreter& interp, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
+            if (!args[0].isString()) throw DragonError(ErrorCategory::Runtime, sp, "fs.stat() expects a string");
+            std::string p = checkFsPath(interp, args[0].asString(), false, sp);
+            std::error_code ec;
+            if (!fs::exists(p, ec)) throw DragonError(ErrorCategory::Runtime, sp, "fs.stat() path does not exist: " + p);
+            bool isFile = fs::is_regular_file(p, ec);
+            bool isDir = fs::is_directory(p, ec);
+            bool isSym = fs::is_symlink(fs::path(args[0].asString()), ec);
+            int64_t sz = isFile ? static_cast<int64_t>(fs::file_size(p, ec)) : 0;
+            auto ft = fs::last_write_time(p, ec);
+            int64_t modMs = ec ? 0 : std::chrono::duration_cast<std::chrono::milliseconds>(ft.time_since_epoch()).count();
+            auto m = std::make_shared<MapData>();
+            m->entries[MapKey(std::string("size"))] = Value(sz);
+            m->entries[MapKey(std::string("is_file"))] = Value(isFile);
+            m->entries[MapKey(std::string("is_dir"))] = Value(isDir);
+            m->entries[MapKey(std::string("is_symlink"))] = Value(isSym);
+            m->entries[MapKey(std::string("modified_ms"))] = Value(modMs);
+            return Value(m);
+        });
+        addBuiltin(mod, "copy", 2, 2, [checkFsPath](Interpreter& interp, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
+            if (!args[0].isString() || !args[1].isString()) throw DragonError(ErrorCategory::Runtime, sp, "fs.copy() expects (string, string)");
+            std::string src = checkFsPath(interp, args[0].asString(), false, sp);
+            std::string dst = checkFsPath(interp, args[1].asString(), true, sp);
+            std::error_code ec;
+            if (!fs::is_regular_file(src, ec)) throw DragonError(ErrorCategory::Runtime, sp, "fs.copy() source is not a file: " + src);
+            auto sz = fs::file_size(src, ec);
+            if (ec || sz > kMaxFsBytes) throw DragonError(ErrorCategory::Runtime, sp, "fs.copy() source exceeds 16 MiB limit");
+            fs::copy_file(src, dst, fs::copy_options::overwrite_existing, ec);
+            if (ec) throw DragonError(ErrorCategory::Runtime, sp, "fs.copy() failed: " + ec.message());
+            return Value(true);
+        });
+        addBuiltin(mod, "rename", 2, 2, [checkFsPath](Interpreter& interp, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
+            if (!args[0].isString() || !args[1].isString()) throw DragonError(ErrorCategory::Runtime, sp, "fs.rename() expects (string, string)");
+            std::string src = checkFsPath(interp, args[0].asString(), true, sp);
+            std::string dst = checkFsPath(interp, args[1].asString(), true, sp);
+            std::error_code ec;
+            fs::rename(src, dst, ec);
+            if (ec) throw DragonError(ErrorCategory::Runtime, sp, "fs.rename() failed: " + ec.message());
+            return Value(true);
+        });
+        addBuiltin(mod, "mkdir", 1, 2, [checkFsPath](Interpreter& interp, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
+            if (!args[0].isString()) throw DragonError(ErrorCategory::Runtime, sp, "fs.mkdir() expects (string[, bool])");
+            bool recursive = false;
+            if (args.size() == 2) {
+                if (!args[1].isBool()) throw DragonError(ErrorCategory::Runtime, sp, "fs.mkdir() recursive must be bool");
+                recursive = args[1].asBool();
+            }
+            std::string p = checkFsPath(interp, args[0].asString(), true, sp);
+            std::error_code ec;
+            bool ok = recursive ? fs::create_directories(p, ec) : fs::create_directory(p, ec);
+            if (ec) throw DragonError(ErrorCategory::Runtime, sp, "fs.mkdir() failed: " + ec.message());
+            return Value(ok);
+        });
+        addBuiltin(mod, "list_dir", 1, 1, [checkFsPath](Interpreter& interp, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
+            if (!args[0].isString()) throw DragonError(ErrorCategory::Runtime, sp, "fs.list_dir() expects a string");
+            std::string p = checkFsPath(interp, args[0].asString(), false, sp);
+            std::error_code ec;
+            if (!fs::is_directory(p, ec)) throw DragonError(ErrorCategory::Runtime, sp, "fs.list_dir() not a directory: " + p);
+            std::vector<std::string> names;
+            for (const auto& entry : fs::directory_iterator(p, ec)) {
+                if (ec) break;
+                names.push_back(entry.path().filename().string());
+                if (names.size() >= kMaxDirEntries) {
+                    throw DragonError(ErrorCategory::Runtime, sp, "fs.list_dir() exceeded 10000-entry limit");
+                }
+            }
+            std::sort(names.begin(), names.end());
+            auto list = std::make_shared<std::vector<Value>>();
+            list->reserve(names.size());
+            for (auto& n : names) list->push_back(Value(std::move(n)));
+            return Value(list);
+        });
+        addBuiltin(mod, "remove", 1, 1, [checkFsPath](Interpreter& interp, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
+            if (!args[0].isString()) throw DragonError(ErrorCategory::Runtime, sp, "fs.remove() expects a string");
+            std::string p = checkFsPath(interp, args[0].asString(), true, sp);
+            std::error_code ec;
+            bool ok = fs::remove(p, ec);
+            if (ec) throw DragonError(ErrorCategory::Runtime, sp, "fs.remove() failed: " + ec.message());
+            return Value(ok);
+        });
+        addBuiltin(mod, "remove_dir", 1, 1, [checkFsPath](Interpreter& interp, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
+            if (!args[0].isString()) throw DragonError(ErrorCategory::Runtime, sp, "fs.remove_dir() expects a string");
+            std::string p = checkFsPath(interp, args[0].asString(), true, sp);
+            std::error_code ec;
+            if (!fs::is_directory(p, ec)) throw DragonError(ErrorCategory::Runtime, sp, "fs.remove_dir() not a directory: " + p);
+            bool ok = fs::remove(p, ec);
+            if (ec) throw DragonError(ErrorCategory::Runtime, sp, "fs.remove_dir() failed (directory must be empty): " + ec.message());
+            return Value(ok);
+        });
+        addBuiltin(mod, "temp_file", 0, 1, [checkFsPath](Interpreter& interp, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
+            std::string prefix = "dragon_";
+            if (args.size() == 1) {
+                if (!args[0].isString()) throw DragonError(ErrorCategory::Runtime, sp, "fs.temp_file() prefix must be string");
+                prefix = args[0].asString();
+            }
+            fs::path base = interp.config().sandboxRoot.empty()
+                                ? fs::temp_directory_path()
+                                : fs::path(interp.config().sandboxRoot);
+            std::string baseChecked = checkFsPath(interp, base.string(), true, sp);
+            std::string name = prefix + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".tmp";
+            std::string full = checkFsPath(interp, (fs::path(baseChecked) / name).string(), true, sp);
+            std::ofstream f(full, std::ios::binary | std::ios::trunc);
+            if (!f.is_open()) throw DragonError(ErrorCategory::Runtime, sp, "fs.temp_file() failed to create temp file");
+            return Value(full);
+        });
+        addBuiltin(mod, "temp_dir", 0, 1, [checkFsPath](Interpreter& interp, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
+            std::string prefix = "dragon_dir_";
+            if (args.size() == 1) {
+                if (!args[0].isString()) throw DragonError(ErrorCategory::Runtime, sp, "fs.temp_dir() prefix must be string");
+                prefix = args[0].asString();
+            }
+            fs::path base = interp.config().sandboxRoot.empty()
+                                ? fs::temp_directory_path()
+                                : fs::path(interp.config().sandboxRoot);
+            std::string baseChecked = checkFsPath(interp, base.string(), true, sp);
+            std::string name = prefix + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+            std::string full = checkFsPath(interp, (fs::path(baseChecked) / name).string(), true, sp);
+            std::error_code ec;
+            if (!fs::create_directory(full, ec)) {
+                throw DragonError(ErrorCategory::Runtime, sp, "fs.temp_dir() failed: " + ec.message());
+            }
+            return Value(full);
         });
         return mod;
     }

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased (Phase 5 M2)
+- **Capability & Permission Model**: Added deny-by-default `RuntimePermissions` (`--allow-net`, `--allow-net-host`, `--allow-http`, `--allow-http-host`, `--allow-env`, `--allow-process`, `--allow-exec`, `--read-only-fs`, `--deny-fs`) enforced consistently across tree-walk and VM `-O0`/`-O1`.
+- **New Standard Library Modules (19 total)**: Added `std/net` (bounded synchronous TCP sockets & loopback listeners with RAII cleanup), `std/http` (bounded HTTP/HTTPS client via `libcurl`/`WinHTTP` with TLS verification & redirect permission checks), `std/system`, and `std/process` (non-shell child execution with timeout & output bounds) in `src/stdlib_system.h/cpp`.
+- **Expanded `std/fs` & `std/path`**: Added `read_bytes`, `write_bytes`, `write_atomic`, `is_file`, `is_dir`, `is_symlink`, `stat`, `copy`, `rename`, `mkdir`, `list_dir`, `remove`, `remove_dir`, `temp_file`, `temp_dir`, plus `path.normalize`, `resolve`, `relative`, `is_abs`, `stem`.
+- **Verification**: Added `phase5_m2_net_http_fs_system_process`, expanded `fuzz_smoke` to 30,500 deterministic iterations, added local system/networking benchmarks (`benchmarks/run_system_benchmarks.sh`), and added demos `25`–`30`.
+
 ## Unreleased (Phase 5 M1)
 - **New Standard Library Modules (15 total)**: Added `std/bytes`, `std/encoding` (Base64, Hex, URL), `std/csv` (bounded RFC 4180 parser & serializer), `std/regex` (bounded linear-time Thompson NFA), and `std/statistics` (Welford variance/stddev & linear-interpolation percentiles) in `src/stdlib_data.h/cpp`.
 - **Existing Module Improvements & Fixes**: Added `std/strings` (`repeat`, `pad_left`, `pad_right`, `split_lines`), `std/collections` (`sort_by`, `unique`, `group_by`, `frequencies`, and `std::stable_sort` in `sort()`), and `std/math` (`exp`, `gcd`, `lcm`). Fixed `std/json::stringify` to reject cyclic lists/maps and `std/math::round` to reject non-finite or out-of-range floats.

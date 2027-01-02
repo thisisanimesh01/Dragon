@@ -1,0 +1,31 @@
+Test Case: 28_system_information.drn
+Status: PASS
+Expected Exit Code: 0
+Engine Parity: MATCH
+
+=== Tree-Walk Engine (--engine=tree) ===
+Exit Code: 0
+Output:
+has_os=true
+has_arch=true
+version=0.3.0
+cpu_ok=true
+monotonic_ok=true
+
+=== Bytecode VM Engine (--engine=vm -O0) ===
+Exit Code: 0
+Output:
+has_os=true
+has_arch=true
+version=0.3.0
+cpu_ok=true
+monotonic_ok=true
+
+=== Bytecode VM Engine (--engine=vm -O1) ===
+Exit Code: 0
+Output:
+has_os=true
+has_arch=true
+version=0.3.0
+cpu_ok=true
+monotonic_ok=true

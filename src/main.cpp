@@ -61,7 +61,16 @@ void printHelp() {
               << "      --max-depth <n>    Set max parser & call depth (1..1024, default: 256)\n"
               << "      --max-steps <n>    Set execution step budget (default: 10000000, 0 = unlimited)\n"
               << "      --sandbox-root <d> Restrict module imports and fs access to <d>\n"
-              << "      --module-path <d>  Add module search directory\n";
+              << "      --module-path <d>  Add module search directory\n"
+              << "      --allow-net        Allow std/net TCP networking (deny by default)\n"
+              << "      --allow-net-host <h> Allow std/net access only to host <h> (repeatable)\n"
+              << "      --allow-http       Allow std/http client requests (deny by default)\n"
+              << "      --allow-http-host <h> Allow std/http access only to host <h> (repeatable)\n"
+              << "      --allow-env        Allow std/system environment variable access (deny by default)\n"
+              << "      --allow-process    Allow std/process child-process execution (deny by default)\n"
+              << "      --allow-exec <exe> Allow std/process only for executable <exe> (repeatable)\n"
+              << "      --read-only-fs     Deny filesystem write/modify/remove operations\n"
+              << "      --deny-fs          Deny all std/fs filesystem operations\n";
 }
 
 bool readFileChecked(const std::string& path, std::string& outContent, std::string& outErr) {
@@ -506,6 +515,58 @@ int main(int argc, char* argv[]) {
                 return 1;
             }
             runtimeConfig.modulePaths.push_back(argv[++i]);
+            continue;
+        }
+        if (arg == "--allow-net") {
+            runtimeConfig.permissions.allowNet = true;
+            continue;
+        }
+        if (arg == "--allow-net-host") {
+            if (i + 1 >= argc) {
+                std::cerr << "Expected host after --allow-net-host\n";
+                return 1;
+            }
+            runtimeConfig.permissions.allowNet = true;
+            runtimeConfig.permissions.netAllowHosts.push_back(argv[++i]);
+            continue;
+        }
+        if (arg == "--allow-http") {
+            runtimeConfig.permissions.allowHttp = true;
+            continue;
+        }
+        if (arg == "--allow-http-host") {
+            if (i + 1 >= argc) {
+                std::cerr << "Expected host after --allow-http-host\n";
+                return 1;
+            }
+            runtimeConfig.permissions.allowHttp = true;
+            runtimeConfig.permissions.httpAllowHosts.push_back(argv[++i]);
+            continue;
+        }
+        if (arg == "--allow-env") {
+            runtimeConfig.permissions.allowEnv = true;
+            continue;
+        }
+        if (arg == "--allow-process") {
+            runtimeConfig.permissions.allowProcess = true;
+            continue;
+        }
+        if (arg == "--allow-exec") {
+            if (i + 1 >= argc) {
+                std::cerr << "Expected executable path after --allow-exec\n";
+                return 1;
+            }
+            runtimeConfig.permissions.allowProcess = true;
+            runtimeConfig.permissions.processAllowlist.push_back(argv[++i]);
+            continue;
+        }
+        if (arg == "--read-only-fs") {
+            runtimeConfig.permissions.allowFsWrite = false;
+            continue;
+        }
+        if (arg == "--deny-fs") {
+            runtimeConfig.permissions.allowFsRead = false;
+            runtimeConfig.permissions.allowFsWrite = false;
             continue;
         }
         if (!arg.empty() && arg[0] == '-') {

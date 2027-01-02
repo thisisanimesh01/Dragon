@@ -1,0 +1,21 @@
+// Demo 27: Filesystem & path operations with atomic writes and cleanup (std/fs, std/path)
+import "std/fs" as fs
+import "std/path" as p
+
+let dir = fs.temp_dir("dragon_demo27_")
+let fileA = p.join(dir, "sample.bin")
+let fileB = p.join(dir, "copy.bin")
+
+fs.write_atomic(fileA, [68, 82, 65, 71, 79, 78])
+fs.copy(fileA, fileB)
+
+let st = fs.stat(fileB)
+say "is_file=" + str(st["is_file"])
+say "size=" + str(st["size"])
+say "bytes=" + str(fs.read_bytes(fileB))
+say "entries=" + str(len(fs.list_dir(dir)))
+
+fs.remove(fileA)
+fs.remove(fileB)
+fs.remove_dir(dir)
+say "cleaned=true"

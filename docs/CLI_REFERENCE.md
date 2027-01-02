@@ -19,6 +19,17 @@ dragon [--repl] [options]
 | `--dump-ast <file>` | Print indented Abstract Syntax Tree. |
 | `--max-depth <n>` | Set maximum parser nesting and call stack depth (`1..1024`, default: `256`). |
 | `--max-steps <n>` | Set execution step budget (default: `10000000`; `0` = unlimited). |
+| `--sandbox-root <d>` | Restrict module imports, `std/fs`, and `std/process` `cwd` to `<d>`. |
+| `--module-path <d>` | Add module search directory. |
+| `--allow-net` | Authorize `std/net` TCP networking (denied by default). |
+| `--allow-net-host <h>` | Authorize `std/net` only for host `<h>` (repeatable). |
+| `--allow-http` | Authorize `std/http` HTTP/HTTPS requests (denied by default). |
+| `--allow-http-host <h>` | Authorize `std/http` only for host `<h>` (repeatable). |
+| `--allow-env` | Authorize `std/system` environment variable access (denied by default). |
+| `--allow-process` | Authorize `std/process` child-process execution (denied by default). |
+| `--allow-exec <exe>` | Authorize `std/process` only for executable `<exe>` (repeatable). |
+| `--read-only-fs` | Deny `std/fs` write, copy, rename, mkdir, and remove operations. |
+| `--deny-fs` | Deny all `std/fs` operations. |
 
 ## Exit Codes
 

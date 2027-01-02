@@ -1,0 +1,8 @@
+// Demo 29: Restricted synchronous child-process execution without shell (std/process)
+import "std/process" as proc
+import "std/strings" as s
+
+let res = proc.run("/bin/echo", ["dragon;safe", "arg2"], {"timeout_ms": 2000})
+say "status=" + str(res["status"])
+say "timed_out=" + str(res["timed_out"])
+say "stdout=" + s.trim(res["stdout"])

@@ -1,0 +1,25 @@
+Test Case: 30_api_data_processing.drn
+Status: PASS
+Expected Exit Code: 0
+Engine Parity: MATCH
+
+=== Tree-Walk Engine (--engine=tree) ===
+Exit Code: 0
+Output:
+count=3
+mean=20
+pipeline_ok=true
+
+=== Bytecode VM Engine (--engine=vm -O0) ===
+Exit Code: 0
+Output:
+count=3
+mean=20
+pipeline_ok=true
+
+=== Bytecode VM Engine (--engine=vm -O1) ===
+Exit Code: 0
+Output:
+count=3
+mean=20
+pipeline_ok=true

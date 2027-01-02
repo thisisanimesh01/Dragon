@@ -1,0 +1,20 @@
+// Demo 25: Bounded synchronous TCP loopback networking (std/net)
+import "std/net" as net
+
+let srv = net.listen("127.0.0.1", 0)
+let port = net.listener_port(srv)
+let cli = net.connect("127.0.0.1", port, 2000)
+let acc = net.accept(srv, 2000)
+
+net.send(cli, "ping-dragon")
+let msg = net.recv_text(acc, 64, 2000)
+say "server_received=" + msg
+
+net.send(acc, [79, 75])
+let reply = net.recv(cli, 64, 2000)
+say "client_bytes=" + str(reply)
+
+net.close(cli)
+net.close(acc)
+net.close(srv)
+say "closed_ok=true"
