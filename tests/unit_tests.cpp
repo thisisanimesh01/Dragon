@@ -12,6 +12,7 @@
 #include "vm.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cassert>
 #include <filesystem>
 #include <fstream>

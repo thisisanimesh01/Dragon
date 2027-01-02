@@ -799,8 +799,8 @@ ModulePtr createStdlibModule(Interpreter& interpreter,
     }
 
     if (name == "std/fs") {
-        constexpr size_t kMaxFsBytes = 16ULL * 1024ULL * 1024ULL;
-        constexpr size_t kMaxDirEntries = 10000;
+        static constexpr size_t kMaxFsBytes = 16ULL * 1024ULL * 1024ULL;
+        static constexpr size_t kMaxDirEntries = 10000;
 
         auto checkFsPath = [](Interpreter& interp, const std::string& p, bool needWrite, const SourceSpan& sp) -> std::string {
             const auto& perms = interp.config().permissions;
