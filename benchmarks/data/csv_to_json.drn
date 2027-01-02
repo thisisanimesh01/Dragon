@@ -1,0 +1,20 @@
+import "std/csv" as csv
+import "std/json" as json
+import "std/statistics" as st
+import "std/strings" as s
+
+let header = "dept,amount\n"
+let block = "eng,120\nsales,95\nops,110\n"
+let text = header + s.repeat(block, 150)
+let recs = csv.parse_with_headers(text)
+let amounts = []
+for r in recs {
+    push(amounts, int(r["amount"]))
+}
+let summary = {
+    "count": len(recs),
+    "mean": st.mean(amounts),
+    "p90": st.percentile(amounts, 90)
+}
+let out = json.stringify(summary)
+say len(out)

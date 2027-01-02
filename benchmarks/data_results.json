@@ -1,0 +1,203 @@
+{
+  "binary": "./build/dragon",
+  "git_sha": "13d24d01dc745f68d27c73960beaf261904a4bf7",
+  "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "machine": "arm64",
+  "build_flags": "Release (-O3 -DNDEBUG)",
+  "iterations": 10,
+  "warmup_runs": 2,
+  "workloads": {
+    "base64_roundtrip": {
+      "parameters": "4096 B x 5 encode/decode",
+      "tree": {
+        "median_ms": 3.22,
+        "min_ms": 3.15,
+        "max_ms": 3.68,
+        "stdev_ms": 0.19,
+        "peak_rss_kb": 2576.0
+      },
+      "vm_o0": {
+        "median_ms": 3.21,
+        "min_ms": 3.15,
+        "max_ms": 4.19,
+        "stdev_ms": 0.33,
+        "peak_rss_kb": 2800.0
+      },
+      "vm_o1": {
+        "median_ms": 3.25,
+        "min_ms": 3.17,
+        "max_ms": 3.56,
+        "stdev_ms": 0.14,
+        "peak_rss_kb": 2896.0
+      }
+    },
+    "hex_roundtrip": {
+      "parameters": "4096 B x 5 encode/decode",
+      "tree": {
+        "median_ms": 3.22,
+        "min_ms": 3.12,
+        "max_ms": 3.49,
+        "stdev_ms": 0.13,
+        "peak_rss_kb": 2560.0
+      },
+      "vm_o0": {
+        "median_ms": 4.95,
+        "min_ms": 3.21,
+        "max_ms": 7.56,
+        "stdev_ms": 1.74,
+        "peak_rss_kb": 2800.0
+      },
+      "vm_o1": {
+        "median_ms": 3.32,
+        "min_ms": 3.25,
+        "max_ms": 4.12,
+        "stdev_ms": 0.27,
+        "peak_rss_kb": 2848.0
+      }
+    },
+    "bytes_conversions": {
+      "parameters": "1000 int<->bytes + slice/concat",
+      "tree": {
+        "median_ms": 12.69,
+        "min_ms": 12.27,
+        "max_ms": 15.12,
+        "stdev_ms": 0.89,
+        "peak_rss_kb": 2624.0
+      },
+      "vm_o0": {
+        "median_ms": 5.8,
+        "min_ms": 5.68,
+        "max_ms": 8.12,
+        "stdev_ms": 0.74,
+        "peak_rss_kb": 2704.0
+      },
+      "vm_o1": {
+        "median_ms": 5.8,
+        "min_ms": 5.73,
+        "max_ms": 6.34,
+        "stdev_ms": 0.22,
+        "peak_rss_kb": 2800.0
+      }
+    },
+    "csv_roundtrip": {
+      "parameters": "401 rows quoted CSV parse+stringify",
+      "tree": {
+        "median_ms": 3.13,
+        "min_ms": 3.03,
+        "max_ms": 3.79,
+        "stdev_ms": 0.23,
+        "peak_rss_kb": 2448.0
+      },
+      "vm_o0": {
+        "median_ms": 3.17,
+        "min_ms": 3.14,
+        "max_ms": 3.95,
+        "stdev_ms": 0.29,
+        "peak_rss_kb": 2640.0
+      },
+      "vm_o1": {
+        "median_ms": 3.25,
+        "min_ms": 3.13,
+        "max_ms": 3.47,
+        "stdev_ms": 0.1,
+        "peak_rss_kb": 2688.0
+      }
+    },
+    "regex_match_replace": {
+      "parameters": "3800 B find_all + replace",
+      "tree": {
+        "median_ms": 3.37,
+        "min_ms": 3.09,
+        "max_ms": 5.54,
+        "stdev_ms": 0.82,
+        "peak_rss_kb": 2384.0
+      },
+      "vm_o0": {
+        "median_ms": 3.18,
+        "min_ms": 3.04,
+        "max_ms": 3.52,
+        "stdev_ms": 0.17,
+        "peak_rss_kb": 2528.0
+      },
+      "vm_o1": {
+        "median_ms": 3.23,
+        "min_ms": 3.07,
+        "max_ms": 4.18,
+        "stdev_ms": 0.33,
+        "peak_rss_kb": 2528.0
+      }
+    },
+    "statistics_summary": {
+      "parameters": "2000 floats mean/median/stddev/p95",
+      "tree": {
+        "median_ms": 6.87,
+        "min_ms": 6.67,
+        "max_ms": 8.85,
+        "stdev_ms": 0.65,
+        "peak_rss_kb": 2768.0
+      },
+      "vm_o0": {
+        "median_ms": 4.54,
+        "min_ms": 4.19,
+        "max_ms": 5.93,
+        "stdev_ms": 0.55,
+        "peak_rss_kb": 2784.0
+      },
+      "vm_o1": {
+        "median_ms": 4.38,
+        "min_ms": 4.31,
+        "max_ms": 5.14,
+        "stdev_ms": 0.25,
+        "peak_rss_kb": 2832.0
+      }
+    },
+    "collections_pipeline": {
+      "parameters": "500 items filter/map/reduce/unique/freq/sort_by",
+      "tree": {
+        "median_ms": 43.48,
+        "min_ms": 43.07,
+        "max_ms": 43.91,
+        "stdev_ms": 0.28,
+        "peak_rss_kb": 2768.0
+      },
+      "vm_o0": {
+        "median_ms": 3.55,
+        "min_ms": 3.4,
+        "max_ms": 3.63,
+        "stdev_ms": 0.08,
+        "peak_rss_kb": 2752.0
+      },
+      "vm_o1": {
+        "median_ms": 3.71,
+        "min_ms": 3.45,
+        "max_ms": 4.51,
+        "stdev_ms": 0.35,
+        "peak_rss_kb": 2832.0
+      }
+    },
+    "csv_to_json": {
+      "parameters": "450-row CSV->headers->stats->JSON",
+      "tree": {
+        "median_ms": 3.94,
+        "min_ms": 3.83,
+        "max_ms": 4.62,
+        "stdev_ms": 0.22,
+        "peak_rss_kb": 2832.0
+      },
+      "vm_o0": {
+        "median_ms": 3.53,
+        "min_ms": 3.44,
+        "max_ms": 4.26,
+        "stdev_ms": 0.29,
+        "peak_rss_kb": 2992.0
+      },
+      "vm_o1": {
+        "median_ms": 3.68,
+        "min_ms": 3.53,
+        "max_ms": 4.27,
+        "stdev_ms": 0.21,
+        "peak_rss_kb": 3056.0
+      }
+    }
+  }
+}

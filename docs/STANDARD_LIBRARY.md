@@ -82,7 +82,7 @@ Import any standard library module using `import "std/<name>" as <alias>`.
 - `replace(pattern, text, replacement) -> string`
 - `split(pattern, text[, max_splits]) -> list<string>`
 - **Supported Dialect**: Literals, `.`, `^`, `$`, character classes `[abc]`, `[a-z]`, `[^...]`, escapes (`\d`, `\D`, `\w`, `\W`, `\s`, `\S`, `\\`, `\.`, etc.), grouping `(...)`, alternation `|`, quantifiers `*`, `+`, `?`. Executed via Thompson NFA (no backtracking, linear-time $O(N \cdot M)$ worst case).
-- **Limitations**: No backreferences, lookarounds, or bounded `{m,n}` repetition; max pattern length 4,096 chars, max 4,096 NFA states, max 1 MiB input text.
+- **Limitations**: No backreferences, lookarounds, or bounded `{m,n}` repetition; max pattern length 4,096 chars, max 2,048 NFA states, max 1 MiB input text, max 16 MiB `replace()` output.
 
 ### `std/statistics` (Numerically Stable Welford & Linear Interpolation)
 - `count(xs) -> int`, `sum(xs) -> float`, `mean(xs) -> float`, `median(xs) -> float`, `min(xs) -> float`, `max(xs) -> float`

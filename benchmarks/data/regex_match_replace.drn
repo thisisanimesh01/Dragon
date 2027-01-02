@@ -1,0 +1,8 @@
+import "std/regex" as re
+import "std/strings" as s
+
+let text = s.repeat("id=1234,tag=alpha; ", 200)
+let matches = re.find_all("\\d+", text)
+let replaced = re.replace("[a-z]+=[0-9]+", text, "KEY=VAL")
+say len(matches)
+say len(replaced)
