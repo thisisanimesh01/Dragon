@@ -591,7 +591,7 @@ Value executeHttpRequest(Interpreter& interp,
         curl_easy_setopt(curl, CURLOPT_WRITEDATA, &writeCtx);
         curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, curlHeaderCb);
         curl_easy_setopt(curl, CURLOPT_HEADERDATA, &headerCtx);
-        curl_easy_setopt(curl, CURLOPT_USERAGENT, "Dragon-HTTP/0.3.0");
+        curl_easy_setopt(curl, CURLOPT_USERAGENT, "Dragon-HTTP/0.4.0");
 
         CURLcode rc = curl_easy_perform(curl);
         if (writeCtx.overflow) {
@@ -651,7 +651,7 @@ Value executeHttpRequest(Interpreter& interp,
             return w;
         };
 
-        HINTERNET hSession = WinHttpOpen(L"Dragon-HTTP/0.3.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+        HINTERNET hSession = WinHttpOpen(L"Dragon-HTTP/0.4.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                                          WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
         if (!hSession) throw DragonError(ErrorCategory::Runtime, sp, std::string(fnName) + "() WinHttpOpen failed");
         DWORD tmo = static_cast<DWORD>(timeoutMs);
@@ -1165,7 +1165,7 @@ bool populateSystemStdlibModule(Interpreter& interpreter,
 #endif
         });
         addSysFn(mod, "version", 0, 0, [](Interpreter&, const std::vector<Value>&, const SourceSpan&) -> Value {
-            return Value(std::string("0.3.0"));
+            return Value(std::string("0.4.0"));
         });
         addSysFn(mod, "cpu_count", 0, 0, [](Interpreter&, const std::vector<Value>&, const SourceSpan&) -> Value {
             unsigned int hc = std::thread::hardware_concurrency();
