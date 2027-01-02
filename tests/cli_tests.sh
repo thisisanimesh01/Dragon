@@ -62,9 +62,9 @@ echo "[CLI] Testing REPL persistence, multiline, and error recovery..."
 REPL_OUT=$(printf "let x = 10\ndef add(a, b) {\nreturn a + b\n}\n1 / 0\nsay add(x, 5)\n:quit\n" | "$DRAGON_BIN" --repl 2>/dev/null)
 echo "$REPL_OUT" | grep -q "15"
 
-echo "[CLI] Verifying VS Code extension uses ProcessExecution (no sendText shell interpolation)..."
-! grep -q "sendText" editors/vscode/extension.js
-grep -q "ProcessExecution" editors/vscode/extension.js
+echo "[CLI] Verifying VS Code extension uses safe non-shell execution (no sendText or shell: true)..."
+! grep -rn "sendText\|shell:\s*true" editors/vscode/extension.js editors/vscode/src/
+grep -q "shell: false" editors/vscode/src/runner.js
 
 echo "[CLI] Testing Phase 5 M2 deny-by-default and permission flags..."
 TMP_PERM=$(mktemp /tmp/dragon_perm_XXXXXX.drn)

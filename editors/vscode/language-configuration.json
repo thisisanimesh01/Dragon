@@ -8,10 +8,10 @@
     ["(", ")"]
   ],
   "autoClosingPairs": [
-    ["{", "}"],
-    ["[", "]"],
-    ["(", ")"],
-    ["\"", "\""]
+    { "open": "{", "close": "}" },
+    { "open": "[", "close": "]" },
+    { "open": "(", "close": ")" },
+    { "open": "\"", "close": "\"", "notIn": ["string"] }
   ],
   "surroundingPairs": [
     ["{", "}"],
@@ -19,8 +19,22 @@
     ["(", ")"],
     ["\"", "\""]
   ],
+  "folding": {
+    "markers": {
+      "start": "^\\s*.*\\{\\s*(//.*)?$",
+      "end": "^\\s*\\}\\s*(//.*)?$"
+    }
+  },
+  "wordPattern": "[A-Za-z_][A-Za-z0-9_]*",
   "indentationRules": {
     "increaseIndentPattern": "^.*\\{[^}\"]*$",
     "decreaseIndentPattern": "^\\s*\\}"
-  }
+  },
+  "onEnterRules": [
+    {
+      "beforeText": "^.*\\{\\s*$",
+      "afterText": "^\\s*\\}",
+      "action": { "indent": "indentOutdent" }
+    }
+  ]
 }

@@ -3186,6 +3186,48 @@ TEST_CASE(phase6_m1_advanced_lsp) {
             evilOut);
         require(!fs::exists(sideEffectFile, ec), "LSP analysis must never execute Dragon code");
 
+        // Document highlight, prepareRename, watched files, config change, JSON depth/escape edge cases
+        std::string hl = srv.handleMessage(
+            "{\"jsonrpc\":\"2.0\",\"id\":12,\"method\":\"textDocument/documentHighlight\",\"params\":{"
+            "\"textDocument\":{\"uri\":\"" + mainUri + "\"},\"position\":{\"line\":3,\"character\":5}}}",
+            out);
+        require(hl.find("\"range\"") != std::string::npos, "documentHighlight returns ranges");
+
+        std::string prepOk = srv.handleMessage(
+            "{\"jsonrpc\":\"2.0\",\"id\":13,\"method\":\"textDocument/prepareRename\",\"params\":{"
+            "\"textDocument\":{\"uri\":\"" + mainUri + "\"},\"position\":{\"line\":3,\"character\":5}}}",
+            out);
+        require(prepOk.find("\"placeholder\":\"val\"") != std::string::npos, "prepareRename returns placeholder");
+
+        std::string prepOutside = srv.handleMessage(
+            "{\"jsonrpc\":\"2.0\",\"id\":14,\"method\":\"textDocument/prepareRename\",\"params\":{"
+            "\"textDocument\":{\"uri\":\"file:///outside_ws/foo.drn\"},\"position\":{\"line\":0,\"character\":0}}}",
+            out);
+        require(prepOutside.find("\"error\"") != std::string::npos, "prepareRename rejects unopened/outside doc");
+
+        srv.handleMessage("{\"jsonrpc\":\"2.0\",\"method\":\"workspace/didChangeConfiguration\",\"params\":{\"settings\":{}}}", out);
+        srv.handleMessage(
+            "{\"jsonrpc\":\"2.0\",\"method\":\"workspace/didChangeWatchedFiles\",\"params\":{\"changes\":[{\"uri\":\"" +
+            helperUri + "\",\"type\":2},{\"uri\":\"" + helperUri + "\",\"type\":3}]}}",
+            out);
+
+        // JSON parser depth > 64 & unicode escape
+        std::string deepJson(70, '[');
+        deepJson += std::string(70, ']');
+        std::string deepErr = srv.handleMessage(deepJson, out);
+        require(deepErr.find("-32700") != std::string::npos, "LSP JSON parser rejects depth > 64");
+
+        std::string uEsc = srv.handleMessage(
+            "{\"jsonrpc\":\"2.0\",\"id\":15,\"method\":\"workspace/symbol\",\"params\":{\"query\":\"\\u0063omp\"}}",
+            out);
+        require(uEsc.find("\"result\"") != std::string::npos, "LSP JSON parser decodes \\uXXXX");
+
+        // Oversized > 1 MiB document truncation
+        std::string bigDoc(lsp::DocumentAnalysis::kMaxDocBytes + 128, ' ');
+        bigDoc.replace(0, 10, "let x = 1\n");
+        auto bigAnalysis = lsp::analyzeDocument("file:///big.drn", bigDoc, 1, lsp::PositionEncoding::Utf16);
+        require(bigAnalysis->truncated, "Document > 1 MiB marked truncated");
+
         fs::remove_all(tmpDir, ec);
     }
 }

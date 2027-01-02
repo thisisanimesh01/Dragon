@@ -1,0 +1,12 @@
+import "std/strings" as strings
+
+struct SymbolInfo { name, kind }
+
+def format_symbol(sym) {
+    return strings.upper(sym.kind) + ":" + sym.name
+}
+
+let s1 = SymbolInfo("calculate", "function")
+let s2 = SymbolInfo("Point", "struct")
+say format_symbol(s1)
+say format_symbol(s2)

@@ -219,7 +219,7 @@
   },
   "definition": [
     {
-      "uri": "file://dragon/demo/test_cases/41_language_server_symbols.drn",
+      "uri": "file:///Users/animeshyadav/Desktop/project/dragon/demo/test_cases/41_language_server_symbols.drn",
       "range": {
         "start": {
           "line": 2,

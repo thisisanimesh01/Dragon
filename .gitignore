@@ -17,6 +17,8 @@ dragon
 Testing/
 *.log
 *.tmp
+*.vsix
+.vscode-test/
 
 # OS & IDE metadata
 .DS_Store

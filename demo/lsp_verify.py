@@ -33,6 +33,8 @@ cases = [
     ("41_language_server_symbols", {"line": 8, "character": 5}, {"line": 8, "character": 5}),
     ("42_module_navigation", {"line": 3, "character": 17}, {"line": 3, "character": 17}),
     ("43_standard_library_intelligence", {"line": 4, "character": 16}, {"line": 4, "character": 16}),
+    ("44_editor_navigation", {"line": 10, "character": 5}, {"line": 10, "character": 5}),
+    ("45_editor_development_workflow", {"line": 4, "character": 17}, {"line": 4, "character": 17}),
 ]
 
 p = subprocess.Popen([dragon_bin, "lsp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
