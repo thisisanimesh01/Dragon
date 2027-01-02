@@ -1,0 +1,5 @@
+export def add_tax(amount, rate) {
+    return amount + amount * rate
+}
+
+export struct InvoiceItem { name, price }

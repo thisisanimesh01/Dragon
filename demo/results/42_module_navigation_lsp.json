@@ -1,0 +1,136 @@
+{
+  "serverInfo": {
+    "name": "dragon-lsp",
+    "version": "0.4.0"
+  },
+  "diagnostics": [],
+  "documentSymbol": [
+    {
+      "name": "nav",
+      "kind": 2,
+      "range": {
+        "start": {
+          "line": 0,
+          "character": 0
+        },
+        "end": {
+          "line": 0,
+          "character": 41
+        }
+      },
+      "selectionRange": {
+        "start": {
+          "line": 0,
+          "character": 38
+        },
+        "end": {
+          "line": 0,
+          "character": 41
+        }
+      }
+    },
+    {
+      "name": "subtotal",
+      "kind": 13,
+      "range": {
+        "start": {
+          "line": 2,
+          "character": 0
+        },
+        "end": {
+          "line": 2,
+          "character": 20
+        }
+      },
+      "selectionRange": {
+        "start": {
+          "line": 2,
+          "character": 4
+        },
+        "end": {
+          "line": 2,
+          "character": 12
+        }
+      }
+    },
+    {
+      "name": "total",
+      "kind": 13,
+      "range": {
+        "start": {
+          "line": 3,
+          "character": 0
+        },
+        "end": {
+          "line": 3,
+          "character": 24
+        }
+      },
+      "selectionRange": {
+        "start": {
+          "line": 3,
+          "character": 4
+        },
+        "end": {
+          "line": 3,
+          "character": 9
+        }
+      }
+    },
+    {
+      "name": "item",
+      "kind": 13,
+      "range": {
+        "start": {
+          "line": 4,
+          "character": 0
+        },
+        "end": {
+          "line": 4,
+          "character": 27
+        }
+      },
+      "selectionRange": {
+        "start": {
+          "line": 4,
+          "character": 4
+        },
+        "end": {
+          "line": 4,
+          "character": 8
+        }
+      }
+    }
+  ],
+  "hover": {
+    "contents": {
+      "kind": "markdown",
+      "value": "```dragon\nadd_tax\n```\nExported from `./fixtures/nav_helper.drn`"
+    },
+    "range": {
+      "start": {
+        "line": 3,
+        "character": 16
+      },
+      "end": {
+        "line": 3,
+        "character": 23
+      }
+    }
+  },
+  "definition": [
+    {
+      "uri": "file:///Users/animeshyadav/Desktop/project/dragon/demo/test_cases/fixtures/nav_helper.drn",
+      "range": {
+        "start": {
+          "line": 0,
+          "character": 11
+        },
+        "end": {
+          "line": 0,
+          "character": 18
+        }
+      }
+    }
+  ]
+}

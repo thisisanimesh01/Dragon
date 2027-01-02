@@ -24,6 +24,8 @@ add_library(dragon_core STATIC
     src/stdlib_modules.cpp
     src/stdlib_system.cpp
     src/stdlib_concurrency.cpp
+    src/stdlib_metadata.cpp
+    src/lsp_analysis.cpp
     src/interpreter.cpp
     src/gc.cpp
     src/bytecode.cpp

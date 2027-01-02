@@ -1,0 +1,33 @@
+{
+  "hardware": "arm64",
+  "os": "Darwin",
+  "startup_median_ms": 9.193,
+  "workspace_index_20_files_ms": 22.644,
+  "workloads": {
+    "small_10_funcs": {
+      "bytes": 679,
+      "lines": 43,
+      "didOpen_ms": 0.549,
+      "didChange_median_ms": 0.394,
+      "completion_median_ms": 0.25,
+      "definition_median_ms": 0.032
+    },
+    "medium_100_funcs": {
+      "bytes": 6349,
+      "lines": 403,
+      "didOpen_ms": 3.072,
+      "didChange_median_ms": 3.809,
+      "completion_median_ms": 0.327,
+      "definition_median_ms": 0.035
+    },
+    "large_400_funcs": {
+      "bytes": 25849,
+      "lines": 1603,
+      "didOpen_ms": 27.056,
+      "didChange_median_ms": 28.351,
+      "completion_median_ms": 0.681,
+      "definition_median_ms": 0.046
+    }
+  },
+  "peak_child_rss_mb": 23.27
+}

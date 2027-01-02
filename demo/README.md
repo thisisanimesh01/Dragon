@@ -79,4 +79,7 @@ DRAGON_BIN=./build-debug/dragon ./demo/run.sh
 - `38_parallel_data_pipeline.drn` – Parallel task pipeline with bounded channel aggregation
 - `39_filesystem_automation.drn` – Atomic file transformation and cleanup
 - `40_system_and_security_validation.drn` – System info, denied env check, and authorized process execution
+- `41_language_server_symbols.drn` – Struct/function/variable symbols & LSP symbol/hover/definition verification (`results/41_language_server_symbols_lsp.json`)
+- `42_module_navigation.drn` – Cross-file module import & export navigation via `dragon lsp` (`results/42_module_navigation_lsp.json`)
+- `43_standard_library_intelligence.drn` – Standard-library module intelligence (`std/math`, `std/strings`, `std/json`) via `dragon lsp` (`results/43_standard_library_intelligence_lsp.json`)
 - Never fabricate results or conceal failing demonstrations; record actual outputs and exit codes.

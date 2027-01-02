@@ -147,6 +147,15 @@ function activate(context) {
         });
       }
     }),
+    vscode.workspace.onDidCloseTextDocument((doc) => {
+      if (doc.languageId === "dragon") {
+        sendLspMessage({
+          jsonrpc: "2.0",
+          method: "textDocument/didClose",
+          params: { textDocument: { uri: doc.uri.toString() } }
+        });
+      }
+    }),
     vscode.languages.registerDocumentFormattingEditProvider("dragon", {
       provideDocumentFormattingEdits(document) {
         return new Promise((resolve) => {
@@ -173,7 +182,15 @@ function activate(context) {
             textDocument: { uri: document.uri.toString() },
             position: { line: position.line, character: position.character }
           });
-          return (res || []).map((it) => new vscode.CompletionItem(it.label, vscode.CompletionItemKind.Keyword));
+          const rawItems = Array.isArray(res) ? res : (res && res.items ? res.items : []);
+          return rawItems.map((it) => {
+            const item = new vscode.CompletionItem(it.label, it.kind || vscode.CompletionItemKind.Keyword);
+            if (it.detail) item.detail = it.detail;
+            if (it.documentation && it.documentation.value) {
+              item.documentation = new vscode.MarkdownString(it.documentation.value);
+            }
+            return item;
+          });
         } catch {
           return [];
         }

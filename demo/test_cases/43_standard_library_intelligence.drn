@@ -1,0 +1,7 @@
+import "std/math" as math
+import "std/strings" as strings
+import "std/json" as json
+
+let root = math.sqrt(144)
+let label = strings.upper("dragon")
+say json.stringify({"tool": label, "value": root})

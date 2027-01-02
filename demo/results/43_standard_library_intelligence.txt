@@ -1,0 +1,19 @@
+Test Case: 43_standard_library_intelligence.drn
+Status: PASS
+Expected Exit Code: 0
+Engine Parity: MATCH
+
+=== Tree-Walk Engine (--engine=tree) ===
+Exit Code: 0
+Output:
+{"value":12,"tool":"DRAGON"}
+
+=== Bytecode VM Engine (--engine=vm -O0) ===
+Exit Code: 0
+Output:
+{"value":12,"tool":"DRAGON"}
+
+=== Bytecode VM Engine (--engine=vm -O1) ===
+Exit Code: 0
+Output:
+{"value":12,"tool":"DRAGON"}

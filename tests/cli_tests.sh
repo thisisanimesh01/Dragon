@@ -86,4 +86,13 @@ CODE=$?
 set -e
 test "$CODE" -eq 5
 
+echo "[CLI] Testing dragon lsp stdio JSON-RPC handshake..."
+LSP_INIT='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}'
+LSP_SHUT='{"jsonrpc":"2.0","id":2,"method":"shutdown"}'
+LSP_EXIT='{"jsonrpc":"2.0","method":"exit"}'
+LSP_OUT=$(printf "Content-Length: %d\r\n\r\n%sContent-Length: %d\r\n\r\n%sContent-Length: %d\r\n\r\n%s" \
+    "${#LSP_INIT}" "$LSP_INIT" "${#LSP_SHUT}" "$LSP_SHUT" "${#LSP_EXIT}" "$LSP_EXIT" | "$DRAGON_BIN" lsp 2>/dev/null)
+echo "$LSP_OUT" | grep -q "semanticTokensProvider"
+echo "$LSP_OUT" | grep -q "dragon-lsp"
+
 echo "[CLI] All CLI and REPL integration tests passed."

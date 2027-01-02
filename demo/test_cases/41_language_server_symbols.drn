@@ -1,0 +1,9 @@
+struct Vector2 { x, y }
+
+def dot(a, b) {
+    return a.x * b.x + a.y * b.y
+}
+
+let v1 = Vector2(3, 4)
+let v2 = Vector2(5, 12)
+say dot(v1, v2)
