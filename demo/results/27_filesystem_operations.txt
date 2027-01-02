@@ -1,0 +1,31 @@
+Test Case: 27_filesystem_operations.drn
+Status: PASS
+Expected Exit Code: 0
+Engine Parity: MATCH
+
+=== Tree-Walk Engine (--engine=tree) ===
+Exit Code: 0
+Output:
+is_file=true
+size=6
+bytes=[68, 82, 65, 71, 79, 78]
+entries=2
+cleaned=true
+
+=== Bytecode VM Engine (--engine=vm -O0) ===
+Exit Code: 0
+Output:
+is_file=true
+size=6
+bytes=[68, 82, 65, 71, 79, 78]
+entries=2
+cleaned=true
+
+=== Bytecode VM Engine (--engine=vm -O1) ===
+Exit Code: 0
+Output:
+is_file=true
+size=6
+bytes=[68, 82, 65, 71, 79, 78]
+entries=2
+cleaned=true

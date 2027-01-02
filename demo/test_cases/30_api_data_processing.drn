@@ -1,0 +1,32 @@
+// Demo 30: End-to-end local API fetch -> CSV/JSON -> statistics -> atomic file export
+import "std/http" as http
+import "std/csv" as csv
+import "std/statistics" as st
+import "std/json" as json
+import "std/fs" as fs
+import "std/strings" as s
+
+let base = s.trim(fs.read_text("demo/fixtures/http_url.txt"))
+let resp = http.get(base + "/metrics.csv", {"timeout_ms": 3000})
+let rows = csv.parse_with_headers(resp["body"])
+
+let vals = []
+for r in rows {
+    push(vals, float(r["latency_ms"]))
+}
+
+let summary = {
+    "count": st.count(vals),
+    "mean": st.mean(vals),
+    "p95": st.percentile(vals, 95)
+}
+let dir = fs.temp_dir("dragon_demo30_")
+let outPath = dir + "/summary.json"
+fs.write_atomic(outPath, json.stringify(summary))
+let loaded = json.parse(fs.read_text(outPath))
+say "count=" + str(loaded["count"])
+say "mean=" + str(loaded["mean"])
+
+fs.remove(outPath)
+fs.remove_dir(dir)
+say "pipeline_ok=true"

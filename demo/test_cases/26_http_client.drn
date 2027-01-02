@@ -1,0 +1,15 @@
+// Demo 26: Bounded synchronous HTTP client against local loopback fixture (std/http)
+import "std/http" as http
+import "std/fs" as fs
+import "std/json" as json
+import "std/strings" as s
+
+let base = s.trim(fs.read_text("demo/fixtures/http_url.txt"))
+let r1 = http.get(base + "/data.json", {"headers": {"X-Demo": "dragon"}, "timeout_ms": 3000})
+say "get_status=" + str(r1["status"])
+let doc = json.parse(r1["body"])
+say "service=" + doc["service"]
+
+let r2 = http.post(base + "/echo", "{\"ok\":true}", {"headers": {"Content-Type": "application/json"}})
+say "post_status=" + str(r2["status"])
+say "post_body=" + r2["body"]

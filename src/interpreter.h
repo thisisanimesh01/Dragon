@@ -12,11 +12,24 @@
 
 namespace dragon {
 
+struct RuntimePermissions {
+    bool allowNet = false;
+    bool allowHttp = false;
+    bool allowEnv = false;
+    bool allowProcess = false;
+    bool allowFsRead = true;
+    bool allowFsWrite = true;
+    std::vector<std::string> netAllowHosts;
+    std::vector<std::string> httpAllowHosts;
+    std::vector<std::string> processAllowlist;
+};
+
 struct RuntimeConfig {
     size_t maxCallDepth = 256;
     size_t maxSteps = 10000000; // 0 = unlimited
     std::string sandboxRoot;
     std::vector<std::string> modulePaths;
+    RuntimePermissions permissions;
 };
 
 class Interpreter {
@@ -29,8 +42,10 @@ public:
     Value evaluateExpression(const Expr* expr);
 
     const std::shared_ptr<Environment>& globals() const { return globals_; }
+    const RuntimeConfig& config() const { return config_; }
     ModuleLoader& moduleLoader() { return moduleLoader_; }
     const ModuleLoader& moduleLoader() const { return moduleLoader_; }
+    std::shared_ptr<void>& netState() { return netState_; }
     size_t stepsExecuted() const { return steps_; }
     void resetSteps() { steps_ = 0; }
 
@@ -42,6 +57,7 @@ private:
     std::shared_ptr<Environment> env_;
     ModuleLoader moduleLoader_;
     ModulePtr currentModule_;
+    std::shared_ptr<void> netState_;
     std::vector<std::weak_ptr<Environment>> allEnvs_;
     size_t nextPruneSize_ = 1024;
     size_t nextCycleCollectSize_ = 2048;

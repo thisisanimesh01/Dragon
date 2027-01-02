@@ -13,7 +13,58 @@ if [ ! -x "$DRAGON_BIN" ]; then
     exit 1
 fi
 
-mkdir -p "$RESULTS_DIR"
+mkdir -p "$RESULTS_DIR" "$SCRIPT_DIR/fixtures"
+
+DEMO_HTTP_PID=""
+DEMO_HTTP_URL_FILE="$SCRIPT_DIR/fixtures/http_url.txt"
+cleanup_demo_fixtures() {
+    if [ -n "$DEMO_HTTP_PID" ]; then
+        kill "$DEMO_HTTP_PID" 2>/dev/null || true
+        wait "$DEMO_HTTP_PID" 2>/dev/null || true
+    fi
+    rm -f "$DEMO_HTTP_URL_FILE"
+}
+trap cleanup_demo_fixtures EXIT INT TERM
+
+if command -v python3 >/dev/null 2>&1; then
+    python3 - "$DEMO_HTTP_URL_FILE" << 'PYEOF' &
+import http.server, sys, os
+url_file = sys.argv[1]
+class DemoHandler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/metrics.csv":
+            body = b"endpoint,latency_ms\n/a,10\n/b,20\n/c,30\n"
+            ctype = "text/csv"
+        else:
+            body = b'{"service":"dragon-demo","ok":true}'
+            ctype = "application/json"
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length", "0"))
+        body = self.rfile.read(n) if n > 0 else b""
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    def log_message(self, fmt, *args):
+        pass
+
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), DemoHandler)
+with open(url_file, "w") as f:
+    f.write(f"http://127.0.0.1:{srv.server_address[1]}\n")
+srv.serve_forever()
+PYEOF
+    DEMO_HTTP_PID=$!
+    for _ in $(seq 1 50); do
+        if [ -s "$DEMO_HTTP_URL_FILE" ]; then break; fi
+        sleep 0.05
+    done
+fi
 
 shopt -s nullglob
 test_files=("$TEST_CASES_DIR"/*.drn)
@@ -29,6 +80,15 @@ expected_exit_for() {
     esac
 }
 
+extra_flags_for() {
+    case "$1" in
+        25_tcp_networking) echo "--allow-net-host 127.0.0.1" ;;
+        26_http_client|30_api_data_processing) echo "--allow-http-host 127.0.0.1" ;;
+        29_process_execution) echo "--allow-exec /bin/echo" ;;
+        *) echo "" ;;
+    esac
+}
+
 total=0
 parity_matches=0
 parity_diffs=0
@@ -38,15 +98,19 @@ for drn_file in "${test_files[@]}"; do
     base_name="$(basename "$drn_file" .drn)"
     result_file="$RESULTS_DIR/${base_name}.txt"
     expected_exit="$(expected_exit_for "$base_name")"
+    extra_flags="$(extra_flags_for "$base_name")"
     total=$((total + 1))
 
-    tree_out="$("$DRAGON_BIN" --engine=tree "$drn_file" 2>&1)"
+    # shellcheck disable=SC2086
+    tree_out="$("$DRAGON_BIN" --engine=tree $extra_flags "$drn_file" 2>&1)"
     tree_exit=$?
 
-    vm_out="$("$DRAGON_BIN" --engine=vm -O0 "$drn_file" 2>&1)"
+    # shellcheck disable=SC2086
+    vm_out="$("$DRAGON_BIN" --engine=vm -O0 $extra_flags "$drn_file" 2>&1)"
     vm_exit=$?
 
-    vm_o1_out="$("$DRAGON_BIN" --engine=vm -O1 "$drn_file" 2>&1)"
+    # shellcheck disable=SC2086
+    vm_o1_out="$("$DRAGON_BIN" --engine=vm -O1 $extra_flags "$drn_file" 2>&1)"
     vm_o1_exit=$?
 
     if [ "$tree_exit" -eq "$expected_exit" ] && [ "$vm_exit" -eq "$expected_exit" ] && [ "$vm_o1_exit" -eq "$expected_exit" ]; then

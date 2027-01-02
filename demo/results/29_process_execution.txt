@@ -1,0 +1,25 @@
+Test Case: 29_process_execution.drn
+Status: PASS
+Expected Exit Code: 0
+Engine Parity: MATCH
+
+=== Tree-Walk Engine (--engine=tree) ===
+Exit Code: 0
+Output:
+status=0
+timed_out=false
+stdout=dragon;safe arg2
+
+=== Bytecode VM Engine (--engine=vm -O0) ===
+Exit Code: 0
+Output:
+status=0
+timed_out=false
+stdout=dragon;safe arg2
+
+=== Bytecode VM Engine (--engine=vm -O1) ===
+Exit Code: 0
+Output:
+status=0
+timed_out=false
+stdout=dragon;safe arg2

@@ -21,6 +21,7 @@ add_library(dragon_core STATIC
     src/module_loader.cpp
     src/stdlib_data.cpp
     src/stdlib_modules.cpp
+    src/stdlib_system.cpp
     src/interpreter.cpp
     src/gc.cpp
     src/bytecode.cpp
@@ -33,6 +34,18 @@ add_library(dragon_core STATIC
 )
 
 target_include_directories(dragon_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+
+find_package(CURL QUIET)
+if(CURL_FOUND)
+    target_link_libraries(dragon_core PUBLIC CURL::libcurl)
+    target_compile_definitions(dragon_core PUBLIC DRAGON_HAS_CURL=1)
+elseif(WIN32)
+    target_link_libraries(dragon_core PUBLIC winhttp ws2_32)
+    target_compile_definitions(dragon_core PUBLIC DRAGON_HAS_WINHTTP=1)
+endif()
+if(WIN32 AND CURL_FOUND)
+    target_link_libraries(dragon_core PUBLIC ws2_32)
+endif()
 
 if(MSVC)
     target_compile_options(dragon_core PRIVATE /W4)

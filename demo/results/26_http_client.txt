@@ -1,0 +1,28 @@
+Test Case: 26_http_client.drn
+Status: PASS
+Expected Exit Code: 0
+Engine Parity: MATCH
+
+=== Tree-Walk Engine (--engine=tree) ===
+Exit Code: 0
+Output:
+get_status=200
+service=dragon-demo
+post_status=200
+post_body={"ok":true}
+
+=== Bytecode VM Engine (--engine=vm -O0) ===
+Exit Code: 0
+Output:
+get_status=200
+service=dragon-demo
+post_status=200
+post_body={"ok":true}
+
+=== Bytecode VM Engine (--engine=vm -O1) ===
+Exit Code: 0
+Output:
+get_status=200
+service=dragon-demo
+post_status=200
+post_body={"ok":true}

@@ -66,4 +66,24 @@ echo "[CLI] Verifying VS Code extension uses ProcessExecution (no sendText shell
 ! grep -q "sendText" editors/vscode/extension.js
 grep -q "ProcessExecution" editors/vscode/extension.js
 
+echo "[CLI] Testing Phase 5 M2 deny-by-default and permission flags..."
+TMP_PERM=$(mktemp /tmp/dragon_perm_XXXXXX.drn)
+trap 'rm -f "$TMP_ERR" "$TMP_PERM"' EXIT
+echo 'import "std/system" as sys
+say sys.env("PATH") != null' > "$TMP_PERM"
+set +e
+"$DRAGON_BIN" "$TMP_PERM" 2>/dev/null
+CODE=$?
+set -e
+test "$CODE" -eq 5
+"$DRAGON_BIN" --allow-env "$TMP_PERM" | grep -q "true"
+
+echo 'import "std/fs" as fs
+say fs.exists(".")' > "$TMP_PERM"
+set +e
+"$DRAGON_BIN" --deny-fs "$TMP_PERM" 2>/dev/null
+CODE=$?
+set -e
+test "$CODE" -eq 5
+
 echo "[CLI] All CLI and REPL integration tests passed."

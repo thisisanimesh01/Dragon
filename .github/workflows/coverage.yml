@@ -18,6 +18,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
 
+      - name: Install libcurl dev (Ubuntu)
+        run: sudo apt-get update && sudo apt-get install -y libcurl4-openssl-dev
+
       - name: Install gcovr
         run: |
           python3 -m venv .venv

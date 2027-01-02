@@ -53,3 +53,18 @@ Executed on Apple MacBook Air M1 (`arm64`, 8 GB unified memory, `macOS-27.2.1`) 
 | `csv_to_json` | 3.94 | 3.53 | 3.68 | 3,056 | 450-row CSV->headers->stats->JSON |
 
 Raw results are stored in [benchmarks/data_results.json](file:///Users/animeshyadav/Desktop/project/dragon/benchmarks/data_results.json) and [benchmarks/data_results.txt](file:///Users/animeshyadav/Desktop/project/dragon/benchmarks/data_results.txt).
+
+---
+
+# Phase 5 M2 System & Networking Benchmarks
+
+Executed on Apple MacBook Air M1 (`arm64`, 8 GB unified memory, `macOS-27.2.1`) using `Release (-O3 -DNDEBUG)` via `./benchmarks/run_system_benchmarks.sh` (2 warm-up runs, 10 measured iterations, exact stdout parity verified across `--engine=tree`, `--engine=vm -O0`, and `--engine=vm -O1` before timing).
+
+| Workload | Tree (ms) | VM `-O0` (ms) | VM `-O1` (ms) | Peak RSS (`-O1`, KiB) | Parameters |
+|---|---:|---:|---:|---:|---|
+| `tcp_loopback_throughput` | 9.77 | 9.40 | 9.24 | 6,864 | 50 x 1024 B loopback TCP send+recv |
+| `http_local_latency` | 14.13 | 15.46 | 15.93 | 8,688 | 10 local loopback HTTP GET requests |
+| `fs_binary_io` | 9.69 | 7.63 | 7.64 | 10,752 | 64 KiB atomic write + binary read + remove |
+| `process_bounded_run` | 25.54 | 26.56 | 27.22 | 6,528 | 10 bounded `/bin/echo` spawns (no shell) |
+
+Raw results are stored in [benchmarks/system_results.json](file:///Users/animeshyadav/Desktop/project/dragon/benchmarks/system_results.json) and [benchmarks/system_results.txt](file:///Users/animeshyadav/Desktop/project/dragon/benchmarks/system_results.txt).

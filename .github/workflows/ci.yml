@@ -42,6 +42,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Install libcurl dev (Ubuntu)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libcurl4-openssl-dev
+
       - name: Configure CMake
         env:
           CC: ${{ matrix.cc }}
@@ -94,6 +98,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Install libcurl dev (Ubuntu)
+        run: sudo apt-get update && sudo apt-get install -y libcurl4-openssl-dev
 
       - name: Configure CMake with Sanitizers
         env:

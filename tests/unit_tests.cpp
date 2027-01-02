@@ -12,6 +12,7 @@
 #include "vm.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cassert>
 #include <filesystem>
 #include <fstream>
@@ -19,7 +20,21 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
+
+#ifdef _WIN32
+#  ifndef NOMINMAX
+#    define NOMINMAX
+#  endif
+#  include <winsock2.h>
+#  include <ws2tcpip.h>
+#else
+#  include <arpa/inet.h>
+#  include <netinet/in.h>
+#  include <sys/socket.h>
+#  include <unistd.h>
+#endif
 
 using namespace dragon;
 
@@ -2251,6 +2266,284 @@ say caught2
     requireThrows<DragonError>([&]() { runCode("import \"std/json\" as j\nj.parse(\"\\\"\\\\uZZZZ\\\"\")\n"); }, "json bad unicode hex");
     requireThrows<DragonError>([&]() { runCode("import \"std/json\" as j\nj.parse(\"-\")\n"); }, "json bad number");
     requireThrows<DragonError>([&]() { runCode("import \"std/math\" as m\nm.round(m.exp(1000))\n"); }, "math.round Inf");
+}
+
+TEST_CASE(phase5_m2_net_http_fs_system_process) {
+    auto run3WayCfg = [](const std::string& code, const std::string& expected, const RuntimeConfig& cfg) {
+        std::string treeOut = runCode(code, cfg);
+        require(treeOut == expected, "tree-walk output mismatch:\nGOT:\n" + treeOut + "\nEXPECTED:\n" + expected);
+        for (OptimizationLevel lvl : {OptimizationLevel::O0, OptimizationLevel::O1}) {
+            auto prog = parse(tokenize(code, "<p5m2.drn>"));
+            SemanticAnalyzer sem;
+            sem.analyze(prog);
+            BytecodeCompiler comp(lvl);
+            DragonVM vm(cfg);
+            vm.setOptimizationLevel(lvl);
+            std::ostringstream oss;
+            auto* oldBuf = std::cout.rdbuf(oss.rdbuf());
+            vm.execute(comp.compile(prog, "<p5m2.drn>"));
+            std::cout.rdbuf(oldBuf);
+            require(oss.str() == expected, "VM parity mismatch for Phase 5 M2");
+        }
+    };
+
+    // 1. Deny-by-default permissions across all 3 engines
+    for (const char* deniedSrc : {
+             "import \"std/net\" as net\nnet.connect(\"127.0.0.1\", 80)\n",
+             "import \"std/net\" as net\nnet.resolve(\"localhost\")\n",
+             "import \"std/http\" as http\nhttp.get(\"http://127.0.0.1:8080/\")\n",
+             "import \"std/system\" as sys\nsys.env(\"PATH\")\n",
+             "import \"std/system\" as sys\nsys.env_keys()\n",
+             "import \"std/process\" as proc\nproc.run(\"/bin/echo\", [\"hi\"])\n",
+         }) {
+        requireThrows<DragonError>([&]() { runCode(deniedSrc); }, "deny-by-default tree");
+        requireThrows<DragonError>([&]() {
+            auto prog = parse(tokenize(deniedSrc, "<deny.drn>"));
+            SemanticAnalyzer sem;
+            sem.analyze(prog);
+            BytecodeCompiler comp(OptimizationLevel::O0);
+            DragonVM vm;
+            vm.execute(comp.compile(prog, "<deny.drn>"));
+        }, "deny-by-default VM -O0");
+        requireThrows<DragonError>([&]() {
+            auto prog = parse(tokenize(deniedSrc, "<deny.drn>"));
+            SemanticAnalyzer sem;
+            sem.analyze(prog);
+            BytecodeCompiler comp(OptimizationLevel::O1);
+            DragonVM vm;
+            vm.setOptimizationLevel(OptimizationLevel::O1);
+            vm.execute(comp.compile(prog, "<deny.drn>"));
+        }, "deny-by-default VM -O1");
+    }
+
+    // 2. std/net loopback TCP, binary + UTF-8, timeout, idempotent close
+    {
+        RuntimeConfig netCfg;
+        netCfg.permissions.allowNet = true;
+        netCfg.permissions.netAllowHosts = {"127.0.0.1"};
+        run3WayCfg(R"DRN(
+import "std/net" as net
+let srv = net.listen("127.0.0.1", 0)
+let port = net.listener_port(srv)
+let cli = net.connect("127.0.0.1", port, 2000)
+let acc = net.accept(srv, 2000)
+net.set_timeout(cli, 2000)
+net.set_timeout(acc, 2000)
+say net.send(cli, "hello-tcp")
+say net.recv_text(acc, 64, 2000)
+say net.send(acc, [65, 66, 67])
+say net.recv(cli, 64, 2000)
+say net.close(cli)
+say net.close(cli)
+say net.close(acc)
+say net.close(srv)
+let ips = net.resolve("127.0.0.1")
+say len(ips) >= 1
+)DRN",
+                   "9\nhello-tcp\n3\n[65, 66, 67]\ntrue\nfalse\ntrue\ntrue\ntrue\n",
+                   netCfg);
+
+        requireThrows<DragonError>([&]() { runCode("import \"std/net\" as net\nnet.connect(\"localhost\", 80)\n", netCfg); },
+                                   "net host allowlist enforced");
+        requireThrows<DragonError>([&]() { runCode("import \"std/net\" as net\nnet.connect(\"127.0.0.1\", 0)\n", netCfg); },
+                                   "net invalid port 0");
+        requireThrows<DragonError>([&]() {
+            runCode("import \"std/net\" as net\nlet s = net.listen(\"127.0.0.1\", 0)\nnet.close(s)\nnet.listener_port(s)\n", netCfg);
+        }, "net closed handle rejected");
+    }
+
+    // 3. std/http local loopback server fixture (GET, POST, PUT, PATCH, DELETE, HEAD, redirect, max_bytes, invalid URLs)
+    {
+#ifdef _WIN32
+        WSADATA wsa{};
+        WSAStartup(MAKEWORD(2, 2), &wsa);
+        SOCKET srvFd = ::socket(AF_INET, SOCK_STREAM, 0);
+#else
+        int srvFd = ::socket(AF_INET, SOCK_STREAM, 0);
+#endif
+        int one = 1;
+        setsockopt(srvFd, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&one), sizeof(one));
+        struct sockaddr_in addr{};
+        addr.sin_family = AF_INET;
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        addr.sin_port = 0;
+        require(::bind(srvFd, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) == 0, "http test bind");
+        require(::listen(srvFd, 16) == 0, "http test listen");
+        struct sockaddr_in bound{};
+        socklen_t blen = sizeof(bound);
+        require(getsockname(srvFd, reinterpret_cast<struct sockaddr*>(&bound), &blen) == 0, "http test getsockname");
+        int httpPort = ntohs(bound.sin_port);
+
+        std::atomic<bool> stopSrv{false};
+        std::thread srvThread([&]() {
+            while (!stopSrv.load()) {
+                fd_set rfds;
+                FD_ZERO(&rfds);
+                FD_SET(srvFd, &rfds);
+                struct timeval tv{0, 50000};
+                int rc = select(static_cast<int>(srvFd + 1), &rfds, nullptr, nullptr, &tv);
+                if (rc <= 0) continue;
+                auto cli = ::accept(srvFd, nullptr, nullptr);
+                if (cli < 0) continue;
+                char buf[4096];
+                int n = ::recv(cli, buf, sizeof(buf) - 1, 0);
+                if (n > 0) {
+                    buf[n] = '\0';
+                    std::string req(buf, static_cast<size_t>(n));
+                    std::string resp;
+                    if (req.find("GET /redir-bad") == 0) {
+                        resp = "HTTP/1.1 302 Found\r\nLocation: http://example.com/nope\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                    } else if (req.find("GET /redir") == 0) {
+                        resp = "HTTP/1.1 302 Found\r\nLocation: /ok\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                    } else if (req.find("GET /big") == 0) {
+                        std::string big(2048, 'Z');
+                        resp = "HTTP/1.1 200 OK\r\nContent-Length: " + std::to_string(big.size()) + "\r\nConnection: close\r\n\r\n" + big;
+                    } else if (req.find("HEAD /") == 0) {
+                        resp = "HTTP/1.1 204 No Content\r\nX-Dragon: test\r\nConnection: close\r\n\r\n";
+                    } else if (req.find("POST ") == 0 || req.find("PUT ") == 0 || req.find("PATCH ") == 0 || req.find("DELETE ") == 0) {
+                        std::string m = req.substr(0, req.find(' '));
+                        resp = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: " + std::to_string(m.size()) + "\r\nConnection: close\r\n\r\n" + m;
+                    } else {
+                        resp = "HTTP/1.1 200 OK\r\nX-Test: ok\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello";
+                    }
+                    ::send(cli, resp.data(), static_cast<int>(resp.size()), 0);
+                }
+#ifdef _WIN32
+                closesocket(cli);
+#else
+                ::close(cli);
+#endif
+            }
+        });
+
+        RuntimeConfig httpCfg;
+        httpCfg.permissions.allowHttp = true;
+        httpCfg.permissions.httpAllowHosts = {"127.0.0.1"};
+        std::string base = "http://127.0.0.1:" + std::to_string(httpPort);
+        run3WayCfg(
+            "import \"std/http\" as http\n"
+            "let r1 = http.get(\"" + base + "/ok\", {\"headers\": {\"X-Custom\": \"1\"}})\n"
+            "say r1[\"status\"]\nsay r1[\"body\"]\nsay r1[\"headers\"][\"x-test\"]\n"
+            "let r2 = http.get(\"" + base + "/redir\")\n"
+            "say r2[\"status\"]\nsay r2[\"body\"]\n"
+            "say http.post(\"" + base + "/p\", \"abc\")[\"body\"]\n"
+            "say http.put(\"" + base + "/p\", [1, 2])[\"body\"]\n"
+            "say http.patch(\"" + base + "/p\", \"x\")[\"body\"]\n"
+            "say http.delete(\"" + base + "/p\")[\"body\"]\n"
+            "say http.head(\"" + base + "/h\")[\"status\"]\n",
+            "200\nhello\nok\n200\nhello\nPOST\nPUT\nPATCH\nDELETE\n204\n",
+            httpCfg);
+
+        requireThrows<DragonError>([&]() {
+            runCode("import \"std/http\" as http\nhttp.get(\"" + base + "/big\", {\"max_bytes\": 100})\n", httpCfg);
+        }, "http max_bytes enforced");
+        requireThrows<DragonError>([&]() {
+            runCode("import \"std/http\" as http\nhttp.get(\"" + base + "/redir-bad\")\n", httpCfg);
+        }, "http redirect host allowlist enforced");
+        requireThrows<DragonError>([&]() {
+            runCode("import \"std/http\" as http\nhttp.get(\"file:///etc/passwd\")\n", httpCfg);
+        }, "http file:// rejected");
+        requireThrows<DragonError>([&]() {
+            runCode("import \"std/http\" as http\nhttp.get(\"" + base + "/ok\", {\"headers\": {\"Bad\\r\\n\": \"1\"}})\n", httpCfg);
+        }, "http CRLF header rejected");
+
+        stopSrv.store(true);
+        srvThread.join();
+#ifdef _WIN32
+        closesocket(srvFd);
+#else
+        ::close(srvFd);
+#endif
+    }
+
+    // 4. std/fs & std/path expansions + sandbox + read-only / deny-fs
+    {
+        namespace fs = std::filesystem;
+        fs::path tmpDir = fs::temp_directory_path() / "dragon_p5m2_fs_test";
+        std::error_code ec;
+        fs::remove_all(tmpDir, ec);
+        fs::create_directories(tmpDir);
+
+        RuntimeConfig fsCfg;
+        fsCfg.sandboxRoot = tmpDir.string();
+        std::string f1 = (tmpDir / "a.bin").string();
+        std::string f2 = (tmpDir / "b.bin").string();
+        std::string sub = (tmpDir / "sub").string();
+        run3WayCfg(
+            "import \"std/fs\" as fs\n"
+            "import \"std/path\" as p\n"
+            "say p.normalize(\"a/b/../c\")\n"
+            "say p.stem(\"/tmp/file.tar.gz\")\n"
+            "say p.is_abs(\"rel/path\")\n"
+            "fs.mkdir(\"" + sub + "\")\n"
+            "fs.write_bytes(\"" + f1 + "\", [0, 1, 255])\n"
+            "say fs.read_bytes(\"" + f1 + "\")\n"
+            "fs.write_atomic(\"" + f1 + "\", [10, 20])\n"
+            "say fs.read_bytes(\"" + f1 + "\")\n"
+            "fs.copy(\"" + f1 + "\", \"" + f2 + "\")\n"
+            "let st = fs.stat(\"" + f2 + "\")\n"
+            "say st[\"size\"]\nsay st[\"is_file\"]\n"
+            "say len(fs.list_dir(\"" + tmpDir.string() + "\")) >= 2\n"
+            "fs.remove(\"" + f1 + "\")\n"
+            "fs.remove(\"" + f2 + "\")\n"
+            "fs.remove_dir(\"" + sub + "\")\n",
+            "a/c\nfile.tar\nfalse\n[0, 1, 255]\n[10, 20]\n2\ntrue\ntrue\n",
+            fsCfg);
+
+        RuntimeConfig roCfg = fsCfg;
+        roCfg.permissions.allowFsWrite = false;
+        requireThrows<DragonError>([&]() {
+            runCode("import \"std/fs\" as fs\nfs.write_text(\"" + f1 + "\", \"x\")\n", roCfg);
+        }, "fs read-only mode denies write");
+
+        RuntimeConfig denyFsCfg = fsCfg;
+        denyFsCfg.permissions.allowFsRead = false;
+        denyFsCfg.permissions.allowFsWrite = false;
+        requireThrows<DragonError>([&]() {
+            runCode("import \"std/fs\" as fs\nfs.exists(\"" + f1 + "\")\n", denyFsCfg);
+        }, "fs deny-fs denies exists");
+
+        fs::remove_all(tmpDir, ec);
+    }
+
+    // 5. std/system & std/process
+    {
+        RuntimeConfig sysCfg;
+        sysCfg.permissions.allowEnv = true;
+        sysCfg.permissions.allowProcess = true;
+        run3WayCfg(R"DRN(
+import "std/system" as sys
+say len(sys.os()) > 0
+say len(sys.arch()) > 0
+say sys.version() == "0.3.0"
+say sys.cpu_count() >= 1
+say len(sys.cwd()) > 0
+say sys.monotonic_ms() >= 0
+say sys.monotonic_ns() >= 0
+sys.sleep_ms(1)
+say len(sys.env_keys()) >= 0
+)DRN",
+                   "true\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n",
+                   sysCfg);
+
+#ifndef _WIN32
+        sysCfg.permissions.processAllowlist = {"/bin/echo", "/bin/sleep"};
+        run3WayCfg(R"DRN(
+import "std/process" as proc
+let r = proc.run("/bin/echo", ["hello;world"], {"timeout_ms": 2000})
+say r["status"]
+say r["stdout"]
+say r["timed_out"]
+let t = proc.run("/bin/sleep", ["5"], {"timeout_ms": 50})
+say t["timed_out"]
+)DRN",
+                   "0\nhello;world\n\nfalse\ntrue\n",
+                   sysCfg);
+        requireThrows<DragonError>([&]() {
+            runCode("import \"std/process\" as proc\nproc.run(\"/bin/ls\", [])\n", sysCfg);
+        }, "process allowlist enforced");
+#endif
+    }
 }
 
 } // namespace

@@ -1,0 +1,107 @@
+{
+  "binary": "./build/dragon",
+  "git_sha": "c27aaf62515267f56681b97e46ff8efbb463641a",
+  "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "machine": "arm64",
+  "build_flags": "Release (-O3 -DNDEBUG)",
+  "iterations": 10,
+  "warmup_runs": 2,
+  "workloads": {
+    "tcp_loopback_throughput": {
+      "parameters": "50 x 1024 B loopback TCP send+recv",
+      "tree": {
+        "median_ms": 9.77,
+        "min_ms": 8.44,
+        "max_ms": 13.9,
+        "stdev_ms": 1.7,
+        "peak_rss_kb": 6416.0
+      },
+      "vm_o0": {
+        "median_ms": 9.4,
+        "min_ms": 8.29,
+        "max_ms": 14.45,
+        "stdev_ms": 1.89,
+        "peak_rss_kb": 6640.0
+      },
+      "vm_o1": {
+        "median_ms": 9.24,
+        "min_ms": 8.47,
+        "max_ms": 11.59,
+        "stdev_ms": 1.04,
+        "peak_rss_kb": 6864.0
+      }
+    },
+    "http_local_latency": {
+      "parameters": "10 local loopback HTTP GET requests",
+      "tree": {
+        "median_ms": 14.13,
+        "min_ms": 13.57,
+        "max_ms": 15.49,
+        "stdev_ms": 0.54,
+        "peak_rss_kb": 8480.0
+      },
+      "vm_o0": {
+        "median_ms": 15.46,
+        "min_ms": 14.14,
+        "max_ms": 18.65,
+        "stdev_ms": 1.62,
+        "peak_rss_kb": 8640.0
+      },
+      "vm_o1": {
+        "median_ms": 15.93,
+        "min_ms": 13.7,
+        "max_ms": 21.46,
+        "stdev_ms": 2.24,
+        "peak_rss_kb": 8688.0
+      }
+    },
+    "fs_binary_io": {
+      "parameters": "64 KiB atomic write + binary read + remove",
+      "tree": {
+        "median_ms": 9.69,
+        "min_ms": 7.24,
+        "max_ms": 12.47,
+        "stdev_ms": 1.95,
+        "peak_rss_kb": 10528.0
+      },
+      "vm_o0": {
+        "median_ms": 7.63,
+        "min_ms": 7.11,
+        "max_ms": 8.75,
+        "stdev_ms": 0.53,
+        "peak_rss_kb": 10784.0
+      },
+      "vm_o1": {
+        "median_ms": 7.64,
+        "min_ms": 7.08,
+        "max_ms": 8.51,
+        "stdev_ms": 0.58,
+        "peak_rss_kb": 10752.0
+      }
+    },
+    "process_bounded_run": {
+      "parameters": "10 bounded /bin/echo spawns (no shell)",
+      "tree": {
+        "median_ms": 25.54,
+        "min_ms": 23.43,
+        "max_ms": 29.3,
+        "stdev_ms": 1.64,
+        "peak_rss_kb": 6160.0
+      },
+      "vm_o0": {
+        "median_ms": 26.56,
+        "min_ms": 24.85,
+        "max_ms": 31.93,
+        "stdev_ms": 2.1,
+        "peak_rss_kb": 6448.0
+      },
+      "vm_o1": {
+        "median_ms": 27.22,
+        "min_ms": 23.2,
+        "max_ms": 38.36,
+        "stdev_ms": 4.33,
+        "peak_rss_kb": 6528.0
+      }
+    }
+  }
+}
