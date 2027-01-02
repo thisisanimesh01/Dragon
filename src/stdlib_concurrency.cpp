@@ -12,6 +12,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
@@ -102,8 +103,8 @@ TransferValue toTransferImpl(const Value& v, size_t depth, TransferBudget& budge
             TransferKey tk;
             if (std::holds_alternative<std::monostate>(kv.first)) {
                 tk = std::monostate{};
-            } else if (auto* iv = std::get_if<long long>(&kv.first)) {
-                tk = static_cast<int64_t>(*iv);
+            } else if (auto* iv = std::get_if<int64_t>(&kv.first)) {
+                tk = *iv;
             } else if (auto* bv = std::get_if<bool>(&kv.first)) {
                 tk = *bv;
             } else {
@@ -148,7 +149,7 @@ Value fromTransferValue(const TransferValue& tv) {
     for (const auto& kv : mv) {
         MapKey mk;
         if (std::holds_alternative<std::monostate>(kv.first)) mk = std::monostate{};
-        else if (auto* iv = std::get_if<int64_t>(&kv.first)) mk = static_cast<long long>(*iv);
+        else if (auto* iv = std::get_if<int64_t>(&kv.first)) mk = *iv;
         else if (auto* bv = std::get_if<bool>(&kv.first)) mk = *bv;
         else mk = std::get<std::string>(kv.first);
         m->entries.emplace(std::move(mk), fromTransferValue(kv.second));
