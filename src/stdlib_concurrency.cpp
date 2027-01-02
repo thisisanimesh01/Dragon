@@ -28,6 +28,7 @@ constexpr size_t kMaxTotalTasks = 256;
 constexpr size_t kMaxPendingTasks = 128;
 constexpr size_t kMaxChannels = 256;
 constexpr size_t kMaxChannelCapacity = 4096;
+constexpr size_t kMaxTotalBufferedBytes = 32ULL * 1024ULL * 1024ULL;
 constexpr int64_t kDefaultWaitTimeoutMs = 30000;
 constexpr int64_t kMaxWaitTimeoutMs = 60000;
 
@@ -49,6 +50,7 @@ using TransferMap = std::vector<std::pair<TransferKey, TransferValue>>;
 
 struct TransferValue {
     std::variant<std::monostate, bool, int64_t, double, std::string, TransferList, TransferMap> data;
+    size_t byteSize = 0;
 };
 
 struct TransferBudget {
@@ -127,7 +129,9 @@ TransferValue toTransferImpl(const Value& v, size_t depth, TransferBudget& budge
 
 TransferValue toTransferValue(const Value& v, const char* fnName, const SourceSpan& sp) {
     TransferBudget budget;
-    return toTransferImpl(v, 0, budget, fnName, sp);
+    TransferValue tv = toTransferImpl(v, 0, budget, fnName, sp);
+    tv.byteSize = budget.bytes + budget.nodes * 16;
+    return tv;
 }
 
 Value fromTransferValue(const TransferValue& tv) {
@@ -177,9 +181,11 @@ struct TaskEntry {
     std::string modPath;
     std::string exportName;
     std::vector<TransferValue> args;
+    size_t argsBytes = 0;
     RuntimeConfig workerConfig; // holds inherited permissions, sandboxRoot, modulePaths, engine mode
     std::atomic<bool> cancelRequested{false};
     TaskState state = TaskState::Pending;
+    bool awaited = false;
     TransferValue result;
     std::string errorMessage;
     std::mutex mu;
@@ -202,6 +208,8 @@ struct ConcurrencyRuntime : public std::enable_shared_from_this<ConcurrencyRunti
     std::unordered_map<int64_t, std::shared_ptr<TaskEntry>> tasks;
     std::unordered_map<int64_t, std::shared_ptr<ChannelEntry>> channels;
     std::vector<std::thread> workers;
+    size_t maxWorkers = kMaxWorkers;
+    std::atomic<size_t> totalBufferedBytes{0};
     int64_t nextTaskId = 1;
     int64_t nextChannelId = 1;
     bool shuttingDown = false;
@@ -242,8 +250,24 @@ struct ConcurrencyRuntime : public std::enable_shared_from_this<ConcurrencyRunti
         workers.clear();
     }
 
+    bool tryReserveBytes(size_t n) {
+        size_t cur = totalBufferedBytes.load(std::memory_order_relaxed);
+        while (true) {
+            if (cur + n > kMaxTotalBufferedBytes) return false;
+            if (totalBufferedBytes.compare_exchange_weak(cur, cur + n, std::memory_order_relaxed)) return true;
+        }
+    }
+
+    void releaseBytes(size_t n) {
+        size_t cur = totalBufferedBytes.load(std::memory_order_relaxed);
+        while (true) {
+            size_t next = (cur >= n) ? (cur - n) : 0;
+            if (totalBufferedBytes.compare_exchange_weak(cur, next, std::memory_order_relaxed)) return;
+        }
+    }
+
     void ensureWorker(const std::shared_ptr<ConcurrencyRuntime>& selfRef) {
-        if (workers.size() < kMaxWorkers) {
+        if (workers.size() < maxWorkers) {
             try {
                 workers.emplace_back([selfRef]() { selfRef->workerLoop(); });
             } catch (const std::system_error&) {
@@ -338,9 +362,17 @@ struct ConcurrencyRuntime : public std::enable_shared_from_this<ConcurrencyRunti
                     task->state = TaskState::Failed;
                     task->errorMessage = std::move(errMsg);
                 } else {
-                    task->state = TaskState::Completed;
-                    task->result = std::move(res);
+                    if (tryReserveBytes(res.byteSize)) {
+                        task->state = TaskState::Completed;
+                        task->result = std::move(res);
+                    } else {
+                        task->state = TaskState::Failed;
+                        task->errorMessage = "Concurrency aggregate buffered memory limit (32 MiB) exceeded";
+                    }
                 }
+                releaseBytes(task->argsBytes);
+                task->argsBytes = 0;
+                task->args.clear();
                 task->cv.notify_all();
             }
         }
@@ -350,7 +382,10 @@ struct ConcurrencyRuntime : public std::enable_shared_from_this<ConcurrencyRunti
 std::shared_ptr<ConcurrencyRuntime> getConcurrencyRuntime(Interpreter& interp) {
     auto& slot = const_cast<RuntimeConfig&>(interp.config()).concurrencyState;
     if (!slot) {
-        slot = std::make_shared<ConcurrencyRuntime>();
+        auto rt = std::make_shared<ConcurrencyRuntime>();
+        size_t mw = interp.config().maxWorkers;
+        rt->maxWorkers = (mw >= 1 && mw <= 8) ? mw : kMaxWorkers;
+        slot = rt;
     }
     return std::static_pointer_cast<ConcurrencyRuntime>(slot);
 }
@@ -363,7 +398,8 @@ int64_t parseConcTimeoutMs(const Value& v, const char* fnName, const SourceSpan&
     return v.asInt();
 }
 
-Value awaitSingleTask(const std::shared_ptr<TaskEntry>& task,
+Value awaitSingleTask(const std::shared_ptr<ConcurrencyRuntime>& rt,
+                      const std::shared_ptr<TaskEntry>& task,
                       int64_t timeoutMs,
                       const char* fnName,
                       const SourceSpan& sp) {
@@ -376,6 +412,7 @@ Value awaitSingleTask(const std::shared_ptr<TaskEntry>& task,
     if (!task->cv.wait_for(lk, std::chrono::milliseconds(timeoutMs), isDone)) {
         throw DragonError(ErrorCategory::Runtime, sp, std::string(fnName) + "() timed out");
     }
+    task->awaited = true;
     if (task->state == TaskState::Cancelled) {
         throw DragonError(ErrorCategory::Runtime, sp,
                           std::string(fnName) + "() task " + std::to_string(task->id) + " was cancelled");
@@ -384,7 +421,11 @@ Value awaitSingleTask(const std::shared_ptr<TaskEntry>& task,
         throw DragonError(ErrorCategory::Runtime, sp,
                           "Task " + std::to_string(task->id) + " failed: " + task->errorMessage);
     }
-    return fromTransferValue(task->result);
+    Value out = fromTransferValue(task->result);
+    rt->releaseBytes(task->result.byteSize);
+    task->result.byteSize = 0;
+    task->result.data = std::monostate{};
+    return out;
 }
 
 } // namespace
@@ -422,9 +463,11 @@ bool populateConcurrencyStdlibModule(Interpreter& interpreter,
             if (rawArgs.size() > 64) {
                 throw DragonError(ErrorCategory::Runtime, sp, "task.spawn() argument list exceeds 64 limit");
             }
+            size_t argsBytes = 0;
             tArgs.reserve(rawArgs.size());
             for (const auto& a : rawArgs) {
                 tArgs.push_back(toTransferValue(a, "task.spawn", sp));
+                argsBytes += tArgs.back().byteSize;
             }
 
             auto rt = getConcurrencyRuntime(interp);
@@ -433,10 +476,27 @@ bool populateConcurrencyStdlibModule(Interpreter& interpreter,
                 throw DragonError(ErrorCategory::Runtime, sp, "task.spawn() runtime is shutting down");
             }
             if (rt->tasks.size() >= kMaxTotalTasks) {
+                // Prune already-awaited terminal tasks before rejecting
+                for (auto it = rt->tasks.begin(); it != rt->tasks.end() && rt->tasks.size() >= kMaxTotalTasks;) {
+                    std::lock_guard<std::mutex> tlk(it->second->mu);
+                    if (it->second->awaited &&
+                        (it->second->state == TaskState::Completed ||
+                         it->second->state == TaskState::Failed ||
+                         it->second->state == TaskState::Cancelled)) {
+                        it = rt->tasks.erase(it);
+                    } else {
+                        ++it;
+                    }
+                }
+            }
+            if (rt->tasks.size() >= kMaxTotalTasks) {
                 throw DragonError(ErrorCategory::Runtime, sp, "task.spawn() total task limit (256) exceeded");
             }
             if (rt->pendingQueue.size() >= kMaxPendingTasks) {
                 throw DragonError(ErrorCategory::Runtime, sp, "task.spawn() pending queue limit (128) exceeded");
+            }
+            if (!rt->tryReserveBytes(argsBytes)) {
+                throw DragonError(ErrorCategory::Runtime, sp, "task.spawn() aggregate buffered memory limit (32 MiB) exceeded");
             }
 
             auto task = std::make_shared<TaskEntry>();
@@ -444,6 +504,7 @@ bool populateConcurrencyStdlibModule(Interpreter& interpreter,
             task->modPath = std::move(modPath);
             task->exportName = std::move(exportName);
             task->args = std::move(tArgs);
+            task->argsBytes = argsBytes;
             task->workerConfig = interp.config();
             task->workerConfig.concurrencyState.reset();
             task->workerConfig.taskNestingDepth = interp.config().taskNestingDepth + 1;
@@ -473,7 +534,7 @@ bool populateConcurrencyStdlibModule(Interpreter& interpreter,
                 }
                 task = it->second;
             }
-            return awaitSingleTask(task, timeoutMs, "task.await", sp);
+            return awaitSingleTask(rt, task, timeoutMs, "task.await", sp);
         });
 
         addConcFn(mod, "await_all", 1, 2, [](Interpreter& interp, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
@@ -500,7 +561,7 @@ bool populateConcurrencyStdlibModule(Interpreter& interpreter,
             for (const auto& t : taskObjs) {
                 auto rem = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()).count();
                 if (rem <= 0) throw DragonError(ErrorCategory::Runtime, sp, "task.await_all() timed out");
-                out->push_back(awaitSingleTask(t, rem, "task.await_all", sp));
+                out->push_back(awaitSingleTask(rt, t, rem, "task.await_all", sp));
             }
             return Value(out);
         });
@@ -589,6 +650,7 @@ bool populateConcurrencyStdlibModule(Interpreter& interpreter,
 
         addConcFn(mod, "send", 2, 3, [getChannel](Interpreter& interp, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
             auto ch = getChannel(interp, args[0], "channel.send", sp);
+            auto rt = getConcurrencyRuntime(interp);
             TransferValue tv = toTransferValue(args[1], "channel.send", sp);
             int64_t timeoutMs = (args.size() == 3) ? parseConcTimeoutMs(args[2], "channel.send", sp) : kDefaultWaitTimeoutMs;
             auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
@@ -609,6 +671,9 @@ bool populateConcurrencyStdlibModule(Interpreter& interpreter,
             if (ch->closed) {
                 throw DragonError(ErrorCategory::Runtime, sp, "channel.send() on closed channel");
             }
+            if (!rt->tryReserveBytes(tv.byteSize)) {
+                throw DragonError(ErrorCategory::Runtime, sp, "channel.send() aggregate buffered memory limit (32 MiB) exceeded");
+            }
             ch->queue.push_back(std::move(tv));
             ch->notEmptyCv.notify_one();
             return Value(true);
@@ -616,6 +681,7 @@ bool populateConcurrencyStdlibModule(Interpreter& interpreter,
 
         addConcFn(mod, "receive", 1, 2, [getChannel](Interpreter& interp, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
             auto ch = getChannel(interp, args[0], "channel.receive", sp);
+            auto rt = getConcurrencyRuntime(interp);
             int64_t timeoutMs = (args.size() == 2) ? parseConcTimeoutMs(args[1], "channel.receive", sp) : kDefaultWaitTimeoutMs;
             auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
 
@@ -637,16 +703,21 @@ bool populateConcurrencyStdlibModule(Interpreter& interpreter,
             }
             TransferValue tv = std::move(ch->queue.front());
             ch->queue.pop_front();
+            rt->releaseBytes(tv.byteSize);
             ch->notFullCv.notify_one();
             return fromTransferValue(tv);
         });
 
         addConcFn(mod, "try_send", 2, 2, [getChannel](Interpreter& interp, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
             auto ch = getChannel(interp, args[0], "channel.try_send", sp);
+            auto rt = getConcurrencyRuntime(interp);
             TransferValue tv = toTransferValue(args[1], "channel.try_send", sp);
             std::lock_guard<std::mutex> lk(ch->mu);
             if (ch->closed) throw DragonError(ErrorCategory::Runtime, sp, "channel.try_send() on closed channel");
             if (ch->queue.size() >= ch->capacity) return Value(false);
+            if (!rt->tryReserveBytes(tv.byteSize)) {
+                throw DragonError(ErrorCategory::Runtime, sp, "channel.try_send() aggregate buffered memory limit (32 MiB) exceeded");
+            }
             ch->queue.push_back(std::move(tv));
             ch->notEmptyCv.notify_one();
             return Value(true);
@@ -654,11 +725,13 @@ bool populateConcurrencyStdlibModule(Interpreter& interpreter,
 
         addConcFn(mod, "try_receive", 1, 1, [getChannel](Interpreter& interp, const std::vector<Value>& args, const SourceSpan& sp) -> Value {
             auto ch = getChannel(interp, args[0], "channel.try_receive", sp);
+            auto rt = getConcurrencyRuntime(interp);
             auto m = std::make_shared<MapData>();
             std::lock_guard<std::mutex> lk(ch->mu);
             if (!ch->queue.empty()) {
                 TransferValue tv = std::move(ch->queue.front());
                 ch->queue.pop_front();
+                rt->releaseBytes(tv.byteSize);
                 ch->notFullCv.notify_one();
                 m->entries[MapKey(std::string("ok"))] = Value(true);
                 m->entries[MapKey(std::string("value"))] = fromTransferValue(tv);

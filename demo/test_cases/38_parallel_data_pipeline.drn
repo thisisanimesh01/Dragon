@@ -1,0 +1,16 @@
+// Demo 38: Parallel data-processing pipeline with bounded channel aggregation (std/task, std/channel)
+import "std/task" as task
+import "std/channel" as ch
+
+let c = ch.create(16)
+let p1 = task.spawn("demo/fixtures/conc_workers.drn::produce_items", [c, 1, 10])
+let p2 = task.spawn("demo/fixtures/conc_workers.drn::produce_items", [c, 11, 10])
+
+let total = 0
+for i in range(20) {
+    total = total + ch.receive(c, 5000)
+}
+task.await_all([p1, p2], 5000)
+ch.close(c)
+say "pipeline_items=20"
+say "pipeline_sum=" + str(total)

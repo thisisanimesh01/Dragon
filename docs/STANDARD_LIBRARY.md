@@ -127,7 +127,7 @@ Import any standard library module using `import "std/<name>" as <alias>`.
 - `status(task_id) -> string`: `"pending"`, `"running"`, `"completed"`, `"failed"`, or `"cancelled"`.
 - `cancel(task_id) -> bool`: Requests cooperative cancellation (immediate for `pending`; checked at interpreter/VM steps, `sleep_ms`, and `channel` waits for `running`).
 - `is_cancelled() -> bool`: Returns `true` if cancellation was requested for the current worker.
-- **Limits & Guarantees**: Max 4 pool workers, 256 total tasks, 128 pending tasks; inherits parent `RuntimePermissions` and `sandboxRoot` without escalation; worker `std/net`/`std/http`/`std/process` calls are synchronous on background workers and cancel cooperatively between bounded calls.
+- **Limits & Guarantees**: Max 4 pool workers (configurable `1..8` via `--max-workers`), 256 active/retained tasks (already-awaited terminal tasks are automatically pruned when the limit is reached), 128 pending tasks, and **32 MiB aggregate buffered memory** across all channel queues, pending task arguments, and un-awaited task results; inherits parent `RuntimePermissions` and `sandboxRoot` without escalation; integer task/channel/socket IDs are runtime-scoped handles (not cryptographically unforgeable tokens); worker `std/net`/`std/http`/`std/process` calls are synchronous on background workers and cancel cooperatively between bounded calls.
 
 ### `std/channel` (Experimental — Bounded FIFO Message Passing)
 - `create(capacity) -> int`: Creates bounded channel (`1 <= capacity <= 4096`, max 256 channels).

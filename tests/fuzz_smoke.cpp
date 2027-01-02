@@ -365,8 +365,8 @@ int main() {
         }
     }
 
-    // 15,000 targeted Phase 5 M1 + M2 + M3 fuzz & 3-way differential iterations
-    for (int iter = 0; iter < 15000; ++iter) {
+    // 25,000 targeted Phase 5 M1-M4 data/net/http/fs/system/process/concurrency fuzz & 3-way differential iterations
+    for (int iter = 0; iter < 25000; ++iter) {
         uint32_t seed = 0x5A5E0001u + static_cast<uint32_t>(iter);
         std::mt19937 rng5(seed);
         int kind = static_cast<int>(rng5() % 10);
@@ -499,6 +499,6 @@ int main() {
         }
     }
 
-    std::cout << "Dragon fuzz smoke suite passed (35,500 deterministic seed iterations, 0 crashes).\n";
+    std::cout << "Dragon fuzz smoke suite passed (45,500 deterministic seed iterations, 0 crashes).\n";
     return 0;
 }

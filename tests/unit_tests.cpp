@@ -2746,6 +2746,191 @@ export def read_env_attempt() {
     fs::remove_all(tmpDir, ec);
 }
 
+TEST_CASE(phase5_m4_acceptance_and_coverage) {
+    // 1. Concurrency transfer types, aggregate 32 MiB limit, task pruning, timeouts, and error paths
+    {
+        RuntimeConfig cfg;
+        // Transferable map with null, int, bool, string keys & float values
+        runCode(R"DRN(
+import "std/task" as task
+import "std/channel" as ch
+let c = ch.create(4)
+let m = {null: 1, true: 2.5, 42: "ok", "nested": [1, false, null]}
+ch.send(c, m, 1000)
+let got = ch.receive(c, 1000)
+if got[42] != "ok" { throw "bad map transfer" }
+ch.close(c)
+)DRN",
+                cfg);
+
+        // Task pruning: spawn & await > 256 tasks sequentially without hitting 256-task quota!
+        runCode(R"DRN(
+import "std/task" as task
+for i in range(270) {
+    let t = task.spawn("std/math::gcd", [12, 18])
+    task.await(t, 5000)
+}
+)DRN",
+                cfg);
+
+        // Invalid transferable values & limits
+        requireThrows<DragonError>([&]() {
+            runCode("import \"std/channel\" as ch\nlet c = ch.create(1)\nlet m = {}\nm[\"self\"] = m\nch.send(c, m)\n", cfg);
+        }, "cyclic map rejected in channel.send");
+        requireThrows<DragonError>([&]() {
+            runCode("import \"std/channel\" as ch\nlet c = ch.create(1)\nch.send(c, fn(x) { return x })\n", cfg);
+        }, "function rejected in channel.send");
+        requireThrows<DragonError>([&]() {
+            runCode("import \"std/channel\" as ch\nch.create(0)\n", cfg);
+        }, "channel.create(0) rejected");
+        requireThrows<DragonError>([&]() {
+            runCode("import \"std/channel\" as ch\nlet c = ch.create(1)\nch.receive(c, 10)\n", cfg);
+        }, "channel.receive timeout");
+        requireThrows<DragonError>([&]() {
+            runCode("import \"std/channel\" as ch\nlet c = ch.create(1)\nch.send(c, 1)\nch.send(c, 2, 10)\n", cfg);
+        }, "channel.send timeout on full channel");
+        requireThrows<DragonError>([&]() {
+            runCode("import \"std/task\" as task\ntask.spawn(\"bad_entry\", [])\n", cfg);
+        }, "task.spawn bad entry format");
+        requireThrows<DragonError>([&]() {
+            runCode("import \"std/task\" as task\nlet t = task.spawn(\"std/math::nonexistent\", [])\ntask.await(t, 5000)\n", cfg);
+        }, "task.spawn nonexistent export");
+        requireThrows<DragonError>([&]() {
+            runCode("import \"std/task\" as task\nlet t = task.spawn(\"std/math::gcd\", [1])\ntask.await(t, 5000)\n", cfg);
+        }, "task.spawn arity mismatch");
+
+        // Aggregate 32 MiB buffered memory limit across channels
+        requireThrows<DragonError>([&]() {
+            runCode(R"DRN(
+import "std/channel" as ch
+import "std/strings" as s
+let big = s.repeat("A", 1048576)
+let c = ch.create(64)
+for i in range(40) {
+    ch.send(c, big, 1000)
+}
+)DRN",
+                    cfg);
+        }, "aggregate 32 MiB channel buffer limit enforced");
+    }
+
+    // 2. M2 HTTP, Net, FS, Path, System, Process error & TLS negative paths
+    {
+        RuntimeConfig httpCfg;
+        httpCfg.permissions.allowHttp = true;
+        requireThrows<DragonError>([&]() {
+            runCode("import \"std/http\" as http\nhttp.request(\"TRACE\", \"http://127.0.0.1/\")\n", httpCfg);
+        }, "http unsupported method TRACE");
+        requireThrows<DragonError>([&]() {
+            runCode("import \"std/http\" as http\nhttp.get(\"http://user:pass@127.0.0.1/\")\n", httpCfg);
+        }, "http embedded userinfo rejected");
+        requireThrows<DragonError>([&]() {
+            runCode("import \"std/http\" as http\nhttp.get(\"http://127.0.0.1:99999/\")\n", httpCfg);
+        }, "http port out of range");
+        requireThrows<DragonError>([&]() {
+            runCode("import \"std/http\" as http\nhttp.get(\"http://[::1]:80/\", {\"max_redirects\": 99})\n", httpCfg);
+        }, "http invalid max_redirects");
+        requireThrows<DragonError>([&]() {
+            runCode("import \"std/http\" as http\nhttp.get(\"http://127.0.0.1/\", {\"timeout_ms\": 0})\n", httpCfg);
+        }, "http invalid timeout_ms");
+        requireThrows<DragonError>([&]() {
+            runCode("import \"std/http\" as http\nhttp.get(\"http://127.0.0.1/\", {\"max_bytes\": 0})\n", httpCfg);
+        }, "http invalid max_bytes");
+
+        // HTTPS certificate/handshake verification negative test against plain TCP listener
+        RuntimeConfig tlsCfg;
+        tlsCfg.permissions.allowNet = true;
+        tlsCfg.permissions.allowHttp = true;
+        requireThrows<DragonError>([&]() {
+            runCode(R"DRN(
+import "std/net" as net
+import "std/http" as http
+let srv = net.listen("127.0.0.1", 0)
+let p = net.listener_port(srv)
+http.get("https://127.0.0.1:" + str(p) + "/", {"timeout_ms": 500})
+)DRN",
+                    tlsCfg);
+        }, "https rejects non-TLS / unverified endpoint");
+
+        RuntimeConfig netCfg;
+        netCfg.permissions.allowNet = true;
+        requireThrows<DragonError>([&]() {
+            runCode("import \"std/net\" as net\nnet.listen(\"127.0.0.1\", 0, 999)\n", netCfg);
+        }, "net invalid backlog");
+        requireThrows<DragonError>([&]() {
+            runCode("import \"std/net\" as net\nnet.recv(9999, 64)\n", netCfg);
+        }, "net invalid handle");
+        requireThrows<DragonError>([&]() {
+            runCode("import \"std/net\" as net\nlet s = net.listen(\"127.0.0.1\", 0)\nnet.accept(s, 10)\n", netCfg);
+        }, "net.accept timeout");
+        requireThrows<DragonError>([&]() {
+            runCode("import \"std/system\" as sys\nsys.sleep_ms(-1)\n", netCfg);
+        }, "system.sleep_ms negative");
+    }
+
+    // 3. FS temp_file, temp_dir, rename, remove_dir, path.resolve, path.relative
+    {
+        namespace fs = std::filesystem;
+        fs::path tmpDir = fs::temp_directory_path() / "dragon_p5m4_fs";
+        std::error_code ec;
+        fs::remove_all(tmpDir, ec);
+        fs::create_directories(tmpDir);
+        RuntimeConfig fsCfg;
+        fsCfg.sandboxRoot = tmpDir.string();
+        runCode(
+            "import \"std/fs\" as fs\n"
+            "import \"std/path\" as p\n"
+            "let d = fs.temp_dir(\"p5m4_\")\n"
+            "let f = fs.temp_file(\"f_\")\n"
+            "let f2 = p.join(d, \"moved.txt\")\n"
+            "fs.write_text(f, \"hi\")\n"
+            "fs.rename(f, f2)\n"
+            "if !fs.is_dir(d) || fs.is_symlink(f2) { throw \"bad fs flags\" }\n"
+            "let rel = p.relative(f2, d)\n"
+            "if rel != \"moved.txt\" { throw \"bad relative\" }\n"
+            "let res = p.resolve(f2)\n"
+            "if len(res) == 0 { throw \"bad resolve\" }\n"
+            "fs.remove(f2)\n"
+            "fs.remove_dir(d)\n",
+            fsCfg);
+        fs::remove_all(tmpDir, ec);
+    }
+
+    // 4. Permitted child-process execution from inside a std/task worker (fork+execve thread-safety)
+#ifndef _WIN32
+    {
+        namespace fs = std::filesystem;
+        fs::path tmpDir = fs::temp_directory_path() / "dragon_p5m4_proc";
+        std::error_code ec;
+        fs::remove_all(tmpDir, ec);
+        fs::create_directories(tmpDir);
+        fs::path wMod = tmpDir / "proc_worker.drn";
+        {
+            std::ofstream wf(wMod);
+            wf << "import \"std/process\" as proc\n"
+                  "export def run_echo(msg) {\n"
+                  "    return proc.run(\"/bin/echo\", [msg], {\"env\": {\"LANG\": \"C\"}, \"timeout_ms\": 2000})[\"stdout\"]\n"
+                  "}\n";
+        }
+        RuntimeConfig pCfg;
+        pCfg.sandboxRoot = tmpDir.string();
+        pCfg.permissions.allowProcess = true;
+        pCfg.permissions.processAllowlist = {"/bin/echo"};
+        std::string out = runCode(
+            "import \"std/task\" as task\n"
+            "let ids = []\n"
+            "for i in range(4) {\n"
+            "    push(ids, task.spawn(\"" + wMod.string() + "::run_echo\", [\"ok-\" + str(i)]))\n"
+            "}\n"
+            "let res = task.await_all(ids, 5000)\n"
+            "say len(res)\n",
+            pCfg);
+        require(out == "4\n", "concurrent process.run from workers");
+        fs::remove_all(tmpDir, ec);
+    }
+#endif
+}
+
 } // namespace
 
 int main() {

@@ -74,4 +74,9 @@ DRAGON_BIN=./build-debug/dragon ./demo/run.sh
 - `33_channel_message_passing.drn` – Bounded FIFO channel producer-consumer (`std/channel`)
 - `34_task_cancellation.drn` – Cooperative task cancellation & status inspection
 - `35_concurrent_api_processing.drn` – Concurrent local HTTP fetches → CSV → statistics
+- `36_data_analysis_application.drn` – CSV analysis → statistics → atomic JSON report
+- `37_local_api_client.drn` – Authorized local HTTP client with JSON summary
+- `38_parallel_data_pipeline.drn` – Parallel task pipeline with bounded channel aggregation
+- `39_filesystem_automation.drn` – Atomic file transformation and cleanup
+- `40_system_and_security_validation.drn` – System info, denied env check, and authorized process execution
 - Never fabricate results or conceal failing demonstrations; record actual outputs and exit codes.

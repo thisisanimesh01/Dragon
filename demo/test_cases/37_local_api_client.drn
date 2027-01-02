@@ -1,0 +1,14 @@
+// Demo 37: Local API client with status validation & JSON summary (std/http, std/json, std/fs)
+import "std/http" as http
+import "std/json" as json
+import "std/fs" as fs
+import "std/strings" as s
+
+let base = s.trim(fs.read_text("demo/fixtures/http_url.txt"))
+let r = http.get(base + "/data.json", {"headers": {"Accept": "application/json"}, "timeout_ms": 3000})
+if r["status"] != 200 {
+    throw "unexpected status"
+}
+let payload = json.parse(r["body"])
+let summary = {"service": payload["service"], "ok": payload["ok"], "status": r["status"]}
+say json.stringify(summary)

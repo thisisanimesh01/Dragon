@@ -1,0 +1,22 @@
+Test Case: 38_parallel_data_pipeline.drn
+Status: PASS
+Expected Exit Code: 0
+Engine Parity: MATCH
+
+=== Tree-Walk Engine (--engine=tree) ===
+Exit Code: 0
+Output:
+pipeline_items=20
+pipeline_sum=210
+
+=== Bytecode VM Engine (--engine=vm -O0) ===
+Exit Code: 0
+Output:
+pipeline_items=20
+pipeline_sum=210
+
+=== Bytecode VM Engine (--engine=vm -O1) ===
+Exit Code: 0
+Output:
+pipeline_items=20
+pipeline_sum=210

@@ -1,0 +1,28 @@
+// Demo 36: End-to-end data analysis application (std/fs, std/csv, std/statistics, std/json)
+import "std/fs" as fs
+import "std/csv" as csv
+import "std/statistics" as st
+import "std/json" as json
+
+let raw = fs.read_text("demo/fixtures/sales_sample.csv")
+let records = csv.parse_with_headers(raw)
+let revs = []
+for r in records {
+    push(revs, float(r["revenue"]))
+}
+
+let report = {
+    "count": st.count(revs),
+    "total_revenue": st.sum(revs),
+    "mean_revenue": st.mean(revs),
+    "median_revenue": st.median(revs)
+}
+let dir = fs.temp_dir("dragon_demo36_")
+let outPath = dir + "/report.json"
+fs.write_atomic(outPath, json.stringify(report))
+let check = json.parse(fs.read_text(outPath))
+say "count=" + str(check["count"])
+say "total=" + str(check["total_revenue"])
+say "mean=" + str(check["mean_revenue"])
+fs.remove(outPath)
+fs.remove_dir(dir)

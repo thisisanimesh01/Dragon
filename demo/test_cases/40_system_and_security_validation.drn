@@ -1,0 +1,19 @@
+// Demo 40: System utility & security validation (std/system, std/process, std/strings)
+import "std/system" as sys
+import "std/process" as proc
+import "std/strings" as s
+
+say "version=" + sys.version()
+say "cpu_ok=" + str(sys.cpu_count() >= 1)
+
+let envDenied = false
+try {
+    sys.env("PATH")
+} catch e {
+    envDenied = true
+}
+say "env_denied_by_default=" + str(envDenied)
+
+let res = proc.run("/bin/echo", ["m4-acceptance"], {"timeout_ms": 2000})
+say "proc_status=" + str(res["status"])
+say "proc_stdout=" + s.trim(res["stdout"])

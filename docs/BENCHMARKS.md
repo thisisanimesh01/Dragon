@@ -84,3 +84,15 @@ Executed on Apple MacBook Air M1 (`arm64`, 8 GB unified memory, `macOS-27.2.1`) 
 | `concurrent_local_http_8` | 19.18 | 25.99 | 23.81 | 10,304 | 8 concurrent local HTTP GETs across 4 workers |
 
 Raw results are stored in [benchmarks/concurrency_results.json](file:///Users/animeshyadav/Desktop/project/dragon/benchmarks/concurrency_results.json) and [benchmarks/concurrency_results.txt](file:///Users/animeshyadav/Desktop/project/dragon/benchmarks/concurrency_results.txt).
+
+### Worker-Count Scaling (4 x 8000-iter compute, 10 iterations, 2 warm-ups)
+
+| Workers | Tree (ms) | VM `-O0` (ms) | VM `-O1` (ms) |
+|---:|---:|---:|---:|
+| `1` | 71.77 | 19.30 | 20.99 |
+| `2` | 49.66 | 17.08 | 16.76 |
+| `4` | 37.23 | 15.25 | 15.36 |
+
+*(Note: Sub-linear scaling on VM reflects per-worker thread startup and isolated module-load overhead.)*
+
+Raw scaling output: [benchmarks/concurrency_scaling.txt](file:///Users/animeshyadav/Desktop/project/dragon/benchmarks/concurrency_scaling.txt).

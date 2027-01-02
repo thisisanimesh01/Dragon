@@ -1,0 +1,31 @@
+Test Case: 40_system_and_security_validation.drn
+Status: PASS
+Expected Exit Code: 0
+Engine Parity: MATCH
+
+=== Tree-Walk Engine (--engine=tree) ===
+Exit Code: 0
+Output:
+version=0.3.0
+cpu_ok=true
+env_denied_by_default=true
+proc_status=0
+proc_stdout=m4-acceptance
+
+=== Bytecode VM Engine (--engine=vm -O0) ===
+Exit Code: 0
+Output:
+version=0.3.0
+cpu_ok=true
+env_denied_by_default=true
+proc_status=0
+proc_stdout=m4-acceptance
+
+=== Bytecode VM Engine (--engine=vm -O1) ===
+Exit Code: 0
+Output:
+version=0.3.0
+cpu_ok=true
+env_denied_by_default=true
+proc_status=0
+proc_stdout=m4-acceptance

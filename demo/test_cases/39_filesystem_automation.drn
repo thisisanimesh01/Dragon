@@ -1,0 +1,20 @@
+// Demo 39: Filesystem automation utility with atomic writes & cleanup (std/fs, std/path, std/strings)
+import "std/fs" as fs
+import "std/path" as p
+import "std/strings" as s
+
+let dir = fs.temp_dir("dragon_demo39_")
+let src = p.join(dir, "input.txt")
+let dst = p.join(dir, "upper.txt")
+
+fs.write_text(src, "dragon-v0.4")
+let content = s.upper(fs.read_text(src))
+fs.write_atomic(dst, content)
+
+say "output=" + fs.read_text(dst)
+say "entries=" + str(len(fs.list_dir(dir)))
+
+fs.remove(src)
+fs.remove(dst)
+fs.remove_dir(dir)
+say "cleanup=ok"

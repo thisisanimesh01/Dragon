@@ -30,6 +30,7 @@ dragon [--repl] [options]
 | `--allow-exec <exe>` | Authorize `std/process` only for executable `<exe>` (repeatable). |
 | `--read-only-fs` | Deny `std/fs` write, copy, rename, mkdir, and remove operations. |
 | `--deny-fs` | Deny all `std/fs` operations. |
+| `--max-workers <n>` | Set `std/task` worker pool size (`1..8`, default: `4`). |
 
 ## Exit Codes
 

@@ -1420,6 +1420,18 @@ bool populateSystemStdlibModule(Interpreter& interpreter,
             envStrings.reserve(envPairs.size());
             for (const auto& kv : envPairs) envStrings.push_back(kv.first + "=" + kv.second);
 
+            // Build argv/envp in the parent BEFORE fork() so the child performs zero heap allocations.
+            std::vector<char*> argvPtrs;
+            argvPtrs.reserve(procArgs.size() + 2);
+            argvPtrs.push_back(const_cast<char*>(exe.c_str()));
+            for (const auto& a : procArgs) argvPtrs.push_back(const_cast<char*>(a.c_str()));
+            argvPtrs.push_back(nullptr);
+
+            std::vector<char*> envPtrs;
+            envPtrs.reserve(envStrings.size() + 1);
+            for (const auto& es : envStrings) envPtrs.push_back(const_cast<char*>(es.c_str()));
+            envPtrs.push_back(nullptr);
+
             pid_t pid = ::fork();
             if (pid < 0) {
                 ::close(outPipe[0]); ::close(outPipe[1]);
@@ -1439,15 +1451,6 @@ bool populateSystemStdlibModule(Interpreter& interpreter,
                 if (!cwdPath.empty()) {
                     if (::chdir(cwdPath.c_str()) != 0) _exit(126);
                 }
-                std::vector<char*> argvPtrs;
-                argvPtrs.push_back(const_cast<char*>(exe.c_str()));
-                for (const auto& a : procArgs) argvPtrs.push_back(const_cast<char*>(a.c_str()));
-                argvPtrs.push_back(nullptr);
-
-                std::vector<char*> envPtrs;
-                for (const auto& es : envStrings) envPtrs.push_back(const_cast<char*>(es.c_str()));
-                envPtrs.push_back(nullptr);
-
                 ::execve(exe.c_str(), argvPtrs.data(), envPtrs.data());
                 _exit(127);
             }

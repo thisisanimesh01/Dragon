@@ -1,0 +1,25 @@
+Test Case: 36_data_analysis_application.drn
+Status: PASS
+Expected Exit Code: 0
+Engine Parity: MATCH
+
+=== Tree-Walk Engine (--engine=tree) ===
+Exit Code: 0
+Output:
+count=4
+total=1031
+mean=257.75
+
+=== Bytecode VM Engine (--engine=vm -O0) ===
+Exit Code: 0
+Output:
+count=4
+total=1031
+mean=257.75
+
+=== Bytecode VM Engine (--engine=vm -O1) ===
+Exit Code: 0
+Output:
+count=4
+total=1031
+mean=257.75
